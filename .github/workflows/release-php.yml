@@ -1,14 +1,27 @@
 name: Release Composer Packages
 
 # Pushing a rtcamp/<package>@<version> tag splits that package into its mirror repo
-# and tags the mirror v<version> for Packagist. To add a package, add its mirror to
-# splitsh.json and its write-enabled deploy key as a SPLIT_KEY_<NAME> secret
-# (wp-phpcs -> SPLIT_KEY_PHPCS), listed in the split step's env.
+# and tags the mirror v<version> for Packagist. release.yml calls this workflow with
+# each tag release-please creates, because a tag created with GITHUB_TOKEN starts no
+# workflow. To add a package, add its mirror to splitsh.json and its write-enabled
+# deploy key as a SPLIT_KEY_<NAME> secret (wp-phpcs -> SPLIT_KEY_PHPCS), listed in
+# the split step's env, under workflow_call's secrets and in release.yml.
 
 on:
   push:
     tags:
       - "rtcamp/*@*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to split, e.g. rtcamp/wp-phpstan@2.1.0"
+        type: string
+        required: true
+    secrets:
+      SPLIT_KEY_PHPCS:
+        required: false
+      SPLIT_KEY_PHPSTAN:
+        required: false
   workflow_dispatch:
     inputs:
       test_tag:
@@ -50,13 +63,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          # A call from release.yml runs on main's latest commit; read the tagged one.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           persist-credentials: false
 
       - name: Parse config into a matrix
         id: parse
         shell: bash
         env:
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.test_tag || github.ref_name }}
+          TAG: ${{ inputs.tag || (github.event_name == 'workflow_dispatch' && inputs.test_tag) || github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -155,6 +170,8 @@ jobs:
       - name: Checkout monorepo (full history)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          # A call from release.yml runs on main's latest commit; split the tagged one.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           fetch-depth: 0 # the split walks every commit that touched the subtree
           persist-credentials: false # this job pushes with a deploy key, nothing else
 
