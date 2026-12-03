@@ -1,11 +1,12 @@
 name: Release Composer Packages
 
-# Pushing a rtcamp/<package>@<version> tag splits that package into its mirror repo
-# and tags the mirror v<version> for Packagist. release.yml calls this workflow with
-# each tag release-please creates, because a tag created with GITHUB_TOKEN starts no
-# workflow. To add a package, add its mirror to splitsh.json and its write-enabled
-# deploy key as a SPLIT_KEY_<NAME> secret (wp-phpcs -> SPLIT_KEY_PHPCS), listed in
-# the split step's env, under workflow_call's secrets and in release.yml.
+# Pushing a rtcamp/<package>@<version> tag splits that package into its mirror
+# repo and tags the mirror v<version> for Packagist. release.yml calls this
+# workflow with each tag release-please creates, because a tag created with
+# GITHUB_TOKEN starts no workflow. To add a package, add its mirror to
+# splitsh.json and its write-enabled deploy key as a SPLIT_KEY_<NAME> secret
+# (wp-phpcs -> SPLIT_KEY_PHPCS), listed in the split step's env, under
+# workflow_call's secrets and in release.yml.
 
 on:
   push:
@@ -63,7 +64,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          # A call from release.yml runs on main's latest commit; read the tagged one.
+          # A call from release.yml runs on main's latest commit; read the
+          # tagged one.
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           persist-credentials: false
 
@@ -94,7 +96,8 @@ jobs:
             exit 1
           fi
 
-          # An object entry's "secret" key overrides the derived SPLIT_KEY_ suffix.
+          # An object entry's "secret" key overrides the derived SPLIT_KEY_
+          # suffix.
           if ! matrix=$(jq -c --arg mirror "$mirror" '{
             include: [
               (.subtrees // {}) | to_entries[] | select(.key == $mirror) | {
@@ -127,7 +130,8 @@ jobs:
             exit 1
           fi
 
-          # Verify the vendor too: splitsh.json keys only contain the package name.
+          # Verify the vendor too: splitsh.json keys only contain the package
+          # name.
           package_directory=$(jq -r '.include[0].package_directory' <<<"$matrix")
           actual_name=$(jq -r '.name // empty' "$package_directory/composer.json" 2>/dev/null || true)
           if [[ "$actual_name" != "$package_name" ]]; then
@@ -170,7 +174,8 @@ jobs:
       - name: Checkout monorepo (full history)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          # A call from release.yml runs on main's latest commit; split the tagged one.
+          # A call from release.yml runs on main's latest commit; split the
+          # tagged one.
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           fetch-depth: 0 # the split walks every commit that touched the subtree
           persist-credentials: false # this job pushes with a deploy key, nothing else
@@ -178,8 +183,8 @@ jobs:
       - name: Split ${{ matrix.package_directory }} → ${{ matrix.mirror_repo }}
         shell: bash
         env:
-          # Named explicitly: a dynamic secrets[...] lookup would hand the job the
-          # whole secrets context. A new mirror's key has to be listed here.
+          # Named explicitly: a dynamic secrets[...] lookup would hand the job
+          # the whole secrets context. A new mirror's key has to be listed here.
           SPLIT_KEY_PHPCS: ${{ secrets.SPLIT_KEY_PHPCS }}
           SPLIT_KEY_PHPSTAN: ${{ secrets.SPLIT_KEY_PHPSTAN }}
           SECRET_NAME: ${{ matrix.secret_name }}
@@ -247,9 +252,10 @@ jobs:
 
           remote="git@github.com:$ORG/$REPO.git"
 
-          # Repair mode: put the mirror branch back onto the split and stop, so a
-          # mirror that something else committed to (an org bot PR, a hand edit)
-          # can be fixed without minting a tag that Packagist would publish.
+          # Repair mode: put the mirror branch back onto the split and stop, so
+          # a mirror that something else committed to (an org bot PR, a hand
+          # edit) can be fixed without minting a tag that Packagist would
+          # publish.
           if [[ "$RESYNC_BRANCH" == "true" ]]; then
             echo "::warning::resync_branch is on: $ORG/$REPO $BRANCH is being forced onto the split; no tag is pushed."
             git push --force "$remote" "$split_sha:refs/heads/$BRANCH"
@@ -261,7 +267,8 @@ jobs:
             echo "::error::$ORG/$REPO $BRANCH did not fast-forward: something other than this workflow committed to the mirror. Inspect what it holds, then dispatch this workflow on the $RELEASE_TAG tag with test_tag=$RELEASE_TAG and resync_branch enabled, and re-run this release run."
             exit 1
           fi
-          # Packagist versions a package from its tags, so this push is not optional.
+          # Packagist versions a package from its tags, so this push is not
+          # optional.
           "${push[@]}" "$remote" "$split_sha:refs/tags/$TAG"
 
           echo "- **$ORG/$REPO** — \`$PKG_PATH\` → \`$split_sha\` on \`$BRANCH\`, tagged \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"

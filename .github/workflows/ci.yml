@@ -2,10 +2,6 @@ name: CI
 
 # Lints and tests every pull request and every push to main.
 #
-# Until this workflow existed nothing ran the suites on a PR, while every merge to
-# main is split straight onto the npm/* branches that consumers install from, so a
-# broken merge reached new installs with no gate in between.
-#
 # Node: every npm workspace's lint + Jest suite with coverage (each workspace's
 # jest.config.js holds its own coverageThreshold), on the engines floor and the
 # current LTS.
@@ -33,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 22.23.4 is the patched 22.x release (CVE-2026-111497); 24 is the current LTS.
+        # 22.23.4 is the patched 22.x release (CVE-2026-111497); 24 is the
+        # current LTS.
         node: ["22.23.4", "24"]
     steps:
       - name: Checkout repository

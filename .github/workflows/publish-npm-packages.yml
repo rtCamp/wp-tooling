@@ -54,7 +54,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # No dependency cache in this workflow: a poisoned cache would run in a release.
+      # No dependency cache in this workflow: a poisoned cache would run in a
+      # release.
       - name: Set up Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -102,7 +103,8 @@ jobs:
               continue
             fi
 
-            # Prereleases (1.2.0-beta.1) must not become what `npm install` picks.
+            # Prereleases (1.2.0-beta.1) must not become what `npm install`
+            # picks.
             dist_tag=latest
             [[ "$version" == *-* ]] && dist_tag=next
 
@@ -191,7 +193,8 @@ jobs:
     needs: [plan, check]
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     runs-on: ubuntu-24.04
-    # The approval gate; npm's trusted publisher also only accepts this environment.
+    # The approval gate; npm's trusted publisher also only accepts this
+    # environment.
     environment: npm
     # id-token is exchanged for the publish token. Never install workspace
     # dependencies here: their install scripts would run with it.
