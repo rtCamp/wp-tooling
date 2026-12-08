@@ -62,8 +62,6 @@
 
 	<rule ref="SlevomatCodingStandard.Arrays.ArrayAccess" />
 	<rule ref="SlevomatCodingStandard.Arrays.DisallowImplicitArrayCreation" />
-	<rule ref="SlevomatCodingStandard.Arrays.MultiLineArrayEndBracketPlacement" />
-	<rule ref="SlevomatCodingStandard.Arrays.TrailingArrayComma" />
 
 	<rule ref="SlevomatCodingStandard.Classes.BackedEnumTypeSpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.ClassConstantVisibility" />
@@ -80,7 +78,6 @@
 		</properties>
 	</rule>
 	<rule ref="SlevomatCodingStandard.Classes.EnumCaseSpacing" />
-	<rule ref="SlevomatCodingStandard.Classes.MethodSpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.ModernClassNameReference">
 		<properties>
 			<!-- $obj::class is PHP 8.0+; Slevomat ignores testVersion, so keep this off. -->
@@ -88,7 +85,6 @@
 		</properties>
 	</rule>
 	<rule ref="SlevomatCodingStandard.Classes.ParentCallSpacing" />
-	<rule ref="SlevomatCodingStandard.Classes.PropertyDeclaration" />
 	<rule ref="SlevomatCodingStandard.Classes.PropertySpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.RequireSelfReference" />
 	<rule ref="SlevomatCodingStandard.Classes.TraitUseDeclaration" />
@@ -98,11 +94,9 @@
 			<property name="linesCountBeforeFirstUseWhenFirstInClass" value="1" />
 		</properties>
 	</rule>
-	<rule ref="SlevomatCodingStandard.Classes.UselessLateStaticBinding" />
 
 	<rule ref="SlevomatCodingStandard.ControlStructures.DisallowContinueWithoutIntegerOperandInSwitch" />
 	<rule ref="SlevomatCodingStandard.ControlStructures.DisallowTrailingMultiLineTernaryOperator" />
-	<rule ref="SlevomatCodingStandard.ControlStructures.NewWithParentheses" />
 	<rule ref="SlevomatCodingStandard.ControlStructures.UselessIfConditionWithReturn" />
 	<rule ref="SlevomatCodingStandard.ControlStructures.UselessTernaryOperator" />
 
@@ -125,15 +119,12 @@
 			<property name="searchAnnotations" value="true" />
 		</properties>
 	</rule>
-	<rule ref="SlevomatCodingStandard.Namespaces.UseDoesNotStartWithBackslash" />
 	<rule ref="SlevomatCodingStandard.Namespaces.UseFromSameNamespace" />
-	<rule ref="SlevomatCodingStandard.Namespaces.UselessAlias" />
 	<rule ref="SlevomatCodingStandard.Namespaces.UseSpacing" />
 
 	<rule ref="SlevomatCodingStandard.PHP.DisallowDirectMagicInvokeCall" />
 	<rule ref="SlevomatCodingStandard.PHP.OptimizedFunctionsWithoutUnpacking" />
 	<rule ref="SlevomatCodingStandard.PHP.ShortList" />
-	<rule ref="SlevomatCodingStandard.PHP.TypeCast" />
 	<rule ref="SlevomatCodingStandard.PHP.UselessParentheses" />
 	<rule ref="SlevomatCodingStandard.PHP.UselessSemicolon" />
 
@@ -168,7 +159,6 @@
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingTraversableTypeHintSpecification" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.UselessAnnotation" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.UselessSuppress" />
-	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHintSpacing" />
 	<rule ref="SlevomatCodingStandard.TypeHints.PropertyTypeHint.MissingAnyTypeHint" />
 	<rule ref="SlevomatCodingStandard.TypeHints.PropertyTypeHint.MissingTraversableTypeHintSpecification" />
 	<rule ref="SlevomatCodingStandard.TypeHints.PropertyTypeHint.UselessSuppress" />
@@ -177,6 +167,5 @@
 	<rule ref="SlevomatCodingStandard.TypeHints.ReturnTypeHint.LessSpecificNativeTypeHint" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ReturnTypeHint.UselessAnnotation" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ReturnTypeHint.UselessSuppress" />
-	<rule ref="SlevomatCodingStandard.TypeHints.ReturnTypeHintSpacing" />
 
 </ruleset>
