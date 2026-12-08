@@ -29,23 +29,22 @@
 	     ========================================================== -->
 	<!-- Show sniff codes and progress. -->
 	<arg value="sp" />
-	<!-- Strip file paths down to the relevant bit. -->
+	<!-- Show file paths relative to the project root. -->
 	<arg name="basepath" value="./" />
 	<!-- Colour the report. -->
 	<arg name="colors" />
 	<!-- Only lint PHP files. -->
 	<arg name="extensions" value="php" />
-
-	<!-- Cache results for faster re-runs. -->
-	<arg name="cache" value="tests/_output/cache.json" />
 	<!-- Run files in parallel. -->
 	<arg name="parallel" value="20" />
 	<!-- Set severity to 1 to see everything that isn't turned off. -->
 	<arg name="severity" value="1" />
 
+	<!-- Cache location. PHPCS exits with an error if the directory does not exist. -->
+	<arg name="cache" value="tests/_output/cache.json" />
 
 	<!-- ==========================================================
-	     Project constraints — set these to match your project.
+	     Project constraints. Set these to match your project.
 	     https://github.com/WordPress-Coding-Standards/WordPress-Coding-Standards/wiki/Customizable-sniff-properties
 	     ========================================================== -->
 
@@ -55,41 +54,30 @@
 	<!-- Minimum WordPress Version -->
 	<config name="minimum_wp_version" value="6.9" />
 
-
 	<!-- ==========================================================
 	     The shared rtCamp WordPress standard.
 
-	     rtCampWP        — full strict (recommended for new / public projects).
-	     rtCampWP-Basic  — WPCS + VIP + Docs + PHP compatibility, no strict typing
-	                       (recommended when adopting on an existing codebase).
+	     rtCampWP        full strict. Use it for new / public projects.
+	     rtCampWP-Basic  Base WPCS + VIP + Docs + PHP compatibility. Use for legacy codebases.
 	     ========================================================== -->
 	<rule ref="rtCampWP">
-		<!-- Add any ruleset exclusions here, e.g.:
+		<!-- Exclude sniffs here, for example:
 		<exclude name="SlevomatCodingStandard.TypeHints.DeclareStrictTypes" />
 		-->
 	</rule>
 
-	<!-- Then, add your additional rulesets or rules. E.g:
-
-	<rule ref="SlevomatCodingStandard.ControlStructures.EarlyExit" />
-	-->
-
-	<!--
-		File naming. Pick the block that matches your project:
-		- Themes: enforce the theme file hierarchy.
-	-->
-	<!--
 	<rule ref="WordPress.Files.FileName">
 		<properties>
-			<property name="is_theme" value="true" />
+			<!-- Themes: Uncomment and set to true: -->
+			<!-- <property name="is_theme" value="true" /> -->
+			<!-- PSR-4 autoloaded plugins: Uncomment to turn off the rule: -->
+			<!-- <severity>0</severity> -->
 		</properties>
 	</rule>
-	-->
-	<!-- PSR-4 autoloaded plugins (PascalCase filenames): disable the rule. -->
-	<!--
-	<rule ref="WordPress.Files.FileName">
-		<severity>0</severity>
-	</rule>
+
+	<!-- Add more rules here, for example:
+
+	<rule ref="SlevomatCodingStandard.ControlStructures.EarlyExit" />
 	-->
 
 	<!-- Relax noisy rules in test files (optional). -->
