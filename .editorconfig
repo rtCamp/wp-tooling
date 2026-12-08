@@ -1,17 +1,25 @@
-# https://editorconfig.org
-# Node / JavaScript conventions: tabs (WordPress style), LF, UTF-8.
+# This file is for unifying the coding style for different editors and IDEs
+# editorconfig.org
+
+# Follows WordPress Coding Standards
+# https://developer.wordpress.org/coding-standards/wordpress-coding-standards/
 
 root = true
 
 [*]
 charset = utf-8
 end_of_line = lf
-indent_size = 4
 indent_style = tab
 insert_final_newline = true
 trim_trailing_whitespace = true
 
-# Two-space indent for config / data files.
+# Two-space indent for config and data files.
 [*.{yml,yaml,json,md}]
 indent_size = 2
 indent_style = space
+
+[*.{yml,yaml}]
+quote_type = single
+
+[*.md]
+trim_trailing_whitespace = false
