@@ -69,7 +69,8 @@
 	<rule ref="SlevomatCodingStandard.Classes.ClassConstantVisibility" />
 	<rule ref="SlevomatCodingStandard.Classes.ClassMemberSpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.ConstantSpacing" />
-	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiConstantDefinition" />
+	<!-- @todo: Allow autofix when using Slevomat 8.31.3 or later. -->
+	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiConstantDefinition" phpcs-only="true" />
 	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiPropertyDefinition" />
 	<rule ref="SlevomatCodingStandard.Classes.DisallowStringExpressionPropertyFetch" />
 	<rule ref="SlevomatCodingStandard.Classes.EmptyLinesAroundClassBraces">
