@@ -68,11 +68,11 @@
 
 	<rule ref="WordPress.Files.FileName">
 		<properties>
-			<!-- Themes: Uncomment and set to true: -->
-			<!-- <property name="is_theme" value="true" /> -->
-			<!-- PSR-4 autoloaded plugins: Uncomment to turn off the rule: -->
-			<!-- <severity>0</severity> -->
+			<!-- Themes: Set to true: -->
+			<property name="is_theme" value="false" />
 		</properties>
+		<!-- PSR-4 autoloaded plugins: Uncomment to turn off the rule: -->
+		<!-- <severity>0</severity> -->
 	</rule>
 
 	<!-- Add more rules here, for example:
