@@ -6,7 +6,6 @@
  * - SlevomatCodingStandard.TypeHints.DeclareStrictTypes
  * - SlevomatCodingStandard.TypeHints.MissingAnyTypeHint
  * - Generic.Arrays.DisallowLongArraySyntax
- * - SlevomatCodingStandard.Classes.DisallowLateStaticBindingForConstants
  * - SlevomatCodingStandard.Functions.DisallowEmptyFunction
  * - SlevomatCodingStandard.Namespaces.MultipleUsesPerLine
  * among others.
