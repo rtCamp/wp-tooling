@@ -115,5 +115,7 @@ final class RulesetTest extends TestCase
 		$this->assertStringContainsString('DeclareStrictTypes', $output);
 		$this->assertStringContainsString('MissingAnyTypeHint', $output);
 		$this->assertStringContainsString('DisallowLongArraySyntax', $output);
+		$this->assertStringContainsString('DisallowEmptyFunction', $output);
+		$this->assertStringContainsString('MultipleUsesPerLine', $output);
 	}
 }
