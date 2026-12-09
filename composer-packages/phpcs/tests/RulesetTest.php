@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace rtCamp\WPPhpcs\Tests;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -60,6 +61,38 @@ final class RulesetTest extends TestCase
 	}
 
 	/**
+	 * Pipe a file into phpcs or phpcbf under rtCampWP, reported as $path.
+	 *
+	 * Reading from STDIN makes phpcbf print the fixed code instead of rewriting the
+	 * file.
+	 *
+	 * @param string $tool The tool to run (phpcs or phpcbf).
+	 * @param string $file The file to pipe into the tool.
+	 * @param string $path The path to report for the file.
+	 *
+	 * @return array{0: int, 1: string} Exit code and raw output.
+	 */
+	private static function pipe(string $tool, string $file, string $path): array
+	{
+		$process = proc_open(
+			[
+				dirname(self::phpcsBin()) . '/' . $tool,
+				'--runtime-set', 'installed_paths', self::installedPaths(),
+				'--runtime-set', 'testVersion', '8.2-',
+				'--standard=rtCampWP',
+				'--stdin-path=' . $path,
+				'-',
+			],
+			[0 => ['file', $file, 'r'], 1 => ['pipe', 'w'], 2 => ['redirect', 1]],
+			$pipes
+		);
+		$output = stream_get_contents($pipes[1]);
+		fclose($pipes[1]);
+
+		return [proc_close($process), $output];
+	}
+
+	/**
 	 * Run phpcs with the given arguments.
 	 *
 	 * @param array<int, string> $args
@@ -102,6 +135,33 @@ final class RulesetTest extends TestCase
 		]);
 
 		$this->assertSame(0, $code, "Expected the clean fixture to pass rtCampWP-Basic:\n" . $output);
+	}
+
+	/**
+	 * @return iterable<string, array{string}>
+	 */
+	public static function fixerFixtures(): iterable
+	{
+		foreach (glob(self::packageDir() . '/tests/fixtures/fixer/*.inc') ?: [] as $file) {
+			yield basename($file, '.inc') => [$file];
+		}
+	}
+
+	/**
+	 * Test each tests/fixtures/fixer/*.inc file with phpcbf and ensure it produces
+	 * the expected .fixed output.
+	 *
+	 * @param string $file The fixture file to test.
+	 */
+	#[DataProvider('fixerFixtures')]
+	public function test_phpcbf_fixes_fixture(string $file): void
+	{
+		[, $fixed] = self::pipe('phpcbf', $file, $file);
+		$this->assertSame(file_get_contents($file . '.fixed'), $fixed);
+
+		// phpcs exits 2 when phpcbf could fix some of what it found.
+		[$code, $output] = self::pipe('phpcs', $file . '.fixed', $file);
+		$this->assertNotSame(2, $code, "phpcbf left fixable violations:\n" . $output);
 	}
 
 	public function test_violations_fixture_trips_full_strict(): void
