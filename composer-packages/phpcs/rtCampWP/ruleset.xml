@@ -4,56 +4,35 @@
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
 	xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/PHPCSStandards/PHP_CodeSniffer/master/phpcs.xsd"
 >
-	<description>rtCamp WordPress standards — full strict superset. Everything in rtCampWP-Basic plus short-array enforcement and the Slevomat strict-typing, code-quality and doc-block sniffs. Recommended for new and public projects ready to adopt strict types. Override individual sniffs in your own phpcs.xml.dist as needed.</description>
+	<description>rtCamp WordPress Coding Standard - Strict.</description>
 
-	<!-- Everything in Basic: WPCS + VIP-Go + Docs + PHPCompatibilityWP + FunctionSpacing. -->
+	<!-- Extend the basic rtCampWP ruleset. -->
 	<rule ref="rtCampWP-Basic" />
 
 	<!-- ==========================================================
 	     Array / syntax
 	     ========================================================== -->
 
-	<!-- Enforce short array syntax: ban array(). Basic only stopped flagging []. -->
+	<!-- Enforce short array syntax. rtCampWP-Basic allows both array() and []. -->
 	<rule ref="Generic.Arrays.DisallowLongArraySyntax" />
 
 	<!-- ==========================================================
-	     Severity restorations — sniffs that WordPress-VIP-Go / WordPress-Extra
-	     suppress upstream but which we want enforced.
+	     Restore checks suppressed by inherited rulesets.
 	     ========================================================== -->
 
+	<!-- Flag blank lines just inside a control structure's braces. Off by default in WPCS. -->
 	<rule ref="WordPress.WhiteSpace.ControlStructureSpacing">
 		<properties>
 			<property name="blank_line_check" value="true" />
 		</properties>
 	</rule>
 
-	<rule ref="WordPress.NamingConventions.ValidHookName.UseUnderscores">
-		<severity>5</severity>
-	</rule>
-	<rule ref="WordPress.NamingConventions.ValidVariableName">
-		<severity>5</severity>
-	</rule>
-	<rule ref="WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid">
-		<severity>5</severity>
-	</rule>
+	<!-- WPCS reports this at severity 3. -->
 	<rule ref="WordPress.WP.Capabilities.Undetermined">
 		<severity>5</severity>
 	</rule>
-	<rule ref="Generic.CodeAnalysis.UnusedFunctionParameter">
-		<severity>5</severity>
-	</rule>
-	<rule ref="PEAR.Functions.FunctionCallSignature.CloseBracketLine">
-		<severity>5</severity>
-	</rule>
-	<rule ref="PEAR.Functions.FunctionCallSignature.ContentAfterOpenBracket">
-		<severity>5</severity>
-	</rule>
-	<rule ref="PEAR.Functions.FunctionCallSignature.MultipleArguments">
-		<severity>5</severity>
-	</rule>
-	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace">
-		<severity>5</severity>
-	</rule>
+
+	<!-- WordPressVIPMinimum excludes these. -->
 	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EmptyLines">
 		<severity>5</severity>
 	</rule>
@@ -162,7 +141,7 @@
 	<rule ref="SlevomatCodingStandard.Variables.UselessVariable" />
 
 	<!-- ==========================================================
-	     Slevomat — strict functional sniffs
+	     Slevomat: strict checks
 	     ========================================================== -->
 
 	<rule ref="SlevomatCodingStandard.ControlStructures.RequireNullCoalesceOperator" />
@@ -174,7 +153,7 @@
 	<rule ref="SlevomatCodingStandard.Variables.DuplicateAssignmentToVariable" />
 
 	<!-- ==========================================================
-	     Slevomat — type-hint completeness & spacing (docs-grade)
+	     Slevomat: type hints
 	     ========================================================== -->
 
 	<rule ref="SlevomatCodingStandard.TypeHints.LongTypeHints" />
