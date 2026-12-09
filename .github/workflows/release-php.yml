@@ -1,18 +1,30 @@
 name: Release Composer Packages
 
-# Pushing a rtcamp/<package>@<version> tag splits that package into its mirror repo
+# A rtcamp/<package>@<version> tag publishes that package's directory to its mirror repo
 # and tags the mirror v<version> for Packagist. To add a package, add its mirror to
 # splitsh.json and its write-enabled deploy key as a SPLIT_KEY_<NAME> secret
-# (wp-phpcs -> SPLIT_KEY_PHPCS), listed in the split step's env.
+# (wp-phpcs -> SPLIT_KEY_PHPCS), listed in the publish step's env, under workflow_call's secrets and in release.yml.
+# Each mirror has its own key because a GitHub deploy key grants write access to one repository only.
 
 on:
   push:
     tags:
       - "rtcamp/*@*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag to publish, e.g. rtcamp/wp-phpstan@2.1.0"
+        type: string
+        required: true
+    secrets:
+      SPLIT_KEY_PHPCS:
+        required: false
+      SPLIT_KEY_PHPSTAN:
+        required: false
   workflow_dispatch:
     inputs:
       test_tag:
-        description: "Tag to split, e.g. rtcamp/wp-phpstan@0.0.0-test (pushes v0.0.0-test to the wp-phpstan mirror)"
+        description: "Tag to publish, e.g. rtcamp/wp-phpstan@0.0.0-test (pushes v0.0.0-test to the wp-phpstan mirror)"
         required: true
         default: "rtcamp/wp-phpstan@0.0.0-test"
       force_push:
@@ -36,7 +48,7 @@ permissions:
 
 jobs:
   build-matrix:
-    name: Build split matrix from config
+    name: Build matrix from config
     runs-on: ubuntu-latest
     env:
       CONFIG_FILE: splitsh.json
@@ -50,13 +62,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          # From release.yml, check out the tag rather than the commit that started the run.
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           persist-credentials: false
 
       - name: Parse config into a matrix
         id: parse
         shell: bash
         env:
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.test_tag || github.ref_name }}
+          TAG: ${{ inputs.tag || (github.event_name == 'workflow_dispatch' && inputs.test_tag) || github.ref_name }}
         run: |
           set -euo pipefail
 
@@ -145,7 +159,7 @@ jobs:
         run: jq . <<<"$MATRIX"
 
   split:
-    name: Split ${{ matrix.mirror_repo }}
+    name: Publish to ${{ matrix.mirror_repo }}
     needs: build-matrix
     runs-on: ubuntu-latest
     strategy:
@@ -155,10 +169,11 @@ jobs:
       - name: Checkout monorepo (full history)
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           fetch-depth: 0 # the split walks every commit that touched the subtree
           persist-credentials: false # this job pushes with a deploy key, nothing else
 
-      - name: Split ${{ matrix.package_directory }} → ${{ matrix.mirror_repo }}
+      - name: Publish ${{ matrix.package_directory }} → ${{ matrix.mirror_repo }}
         shell: bash
         env:
           # Named explicitly: a dynamic secrets[...] lookup would hand the job the
