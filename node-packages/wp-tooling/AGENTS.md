@@ -119,4 +119,4 @@ internal state.
 - `npm test` / `npm run test:coverage`.
 - `npm run test:watch` — watch mode; this package only (the three config packages don't
   define it).
-- This package's own releases come from release-please, not `release:bump`/`release:changelog` (those are for consumer plugins and themes, see Directory layout above). Don't bump `package.json`'s `"version"` or edit `CHANGELOG.md` by hand. The full flow is in the root `AGENTS.md`.
+- This package's own releases are handled by [release-please](https://github.com/googleapis/release-please-action). The full flow is in the root `AGENTS.md`.

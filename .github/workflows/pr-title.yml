@@ -1,17 +1,14 @@
 name: PR Title Validation
 
-# Pull requests are squash-merged and the PR title becomes the commit on main.
-# release-please reads those subjects to pick each package's next version and
-# write its CHANGELOG.md, so the title has to be a Conventional Commit: feat ->
-# minor, fix -> patch, a "!" after the type -> major.
-#
-# On release pull requests, which release.yml opens with GITHUB_TOKEN, this
-# check waits until someone with write access selects "Approve workflows to run"
-# in the merge box.
+# Validates the Pull Request title adheres to [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/), so it can be squash-merged and used by release-please to generate the `CHANGELOG.md`
 
 on:
   pull_request:
-    types: [opened, synchronize, edited, reopened, ready_for_review]
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - edited
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -22,7 +19,6 @@ permissions: {}
 jobs:
   run:
     name: Validate PR title
-    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read

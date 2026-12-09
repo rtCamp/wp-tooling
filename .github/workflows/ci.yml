@@ -3,8 +3,7 @@ name: CI
 # Lints and tests every pull request and every push to main.
 #
 # Node: every npm workspace's lint + Jest suite with coverage (each workspace's
-# jest.config.js holds its own coverageThreshold), on the engines floor and the
-# current LTS.
+# jest.config.js holds its own coverageThreshold).
 #
 # PHP: each composer-packages/* package is installed and tested standalone, the
 # way it ships after the subtree split, on the consumer floor (8.2) and newer.
@@ -29,8 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 22.23.4 is the patched 22.x release (CVE-2026-111497); 24 is the
-        # current LTS.
+        # 22.23.4 is the patched 22.x release (CVE-2026-111497).
         node: ["22.23.4", "24"]
     steps:
       - name: Checkout repository

@@ -33,8 +33,7 @@
     },
     {
       "type": "style",
-      "section": "Styles",
-      "hidden": true
+      "section": "Changed"
     },
     {
       "type": "chore",
@@ -43,8 +42,7 @@
     },
     {
       "type": "refactor",
-      "section": "Code Refactoring",
-      "hidden": true
+      "section": "Changed"
     },
     {
       "type": "test",

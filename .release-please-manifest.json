@@ -3,6 +3,6 @@
   "node-packages/stylelint-config": "2.0.0",
   "node-packages/tailwind-config": "1.1.0",
   "node-packages/wp-tooling": "2.1.0",
-  "composer-packages/phpcs": "1.0.1",
+  "composer-packages/phpcs": "2.0.0",
   "composer-packages/phpstan": "2.0.0"
 }

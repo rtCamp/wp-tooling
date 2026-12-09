@@ -33,7 +33,7 @@ $ ...
 - [ ] Tests pass
 
 ### Housekeeping
-- [ ] PR title is a Conventional Commit; release-please writes `CHANGELOG.md` from it
+- [ ] PR title is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/)
 
 ## Reviewer notes
 
