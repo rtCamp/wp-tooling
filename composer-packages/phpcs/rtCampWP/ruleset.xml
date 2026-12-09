@@ -108,6 +108,7 @@
 	<rule ref="SlevomatCodingStandard.Exceptions.ReferenceThrowableOnly" />
 
 	<rule ref="SlevomatCodingStandard.Functions.ArrowFunctionDeclaration" />
+	<rule ref="SlevomatCodingStandard.Functions.DisallowEmptyFunction" />
 	<rule ref="SlevomatCodingStandard.Functions.StaticClosure" />
 	<rule ref="SlevomatCodingStandard.Functions.UnusedInheritedVariablePassedToClosure" />
 
@@ -116,6 +117,7 @@
 			<property name="caseSensitive" value="true" />
 		</properties>
 	</rule>
+	<rule ref="SlevomatCodingStandard.Namespaces.MultipleUsesPerLine" />
 	<rule ref="SlevomatCodingStandard.Namespaces.NamespaceSpacing" />
 	<rule ref="SlevomatCodingStandard.Namespaces.UnusedUses" />
 	<rule ref="SlevomatCodingStandard.Namespaces.UseDoesNotStartWithBackslash" />
