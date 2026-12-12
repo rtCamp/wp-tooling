@@ -42,4 +42,7 @@
 		</properties>
 	</rule>
 
+	<!-- Closing braces go on their own line. -->
+	<rule ref="Squiz.WhiteSpace.ScopeClosingBrace" />
+
 </ruleset>
