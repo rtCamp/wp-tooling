@@ -55,6 +55,7 @@
 	<rule ref="SlevomatCodingStandard.Arrays.DisallowImplicitArrayCreation" />
 
 	<rule ref="SlevomatCodingStandard.Classes.ClassConstantVisibility" />
+	<rule ref="SlevomatCodingStandard.Classes.DisallowLateStaticBindingForConstants" />
 	<!-- @todo: Allow autofix when using Slevomat 8.31.3 or later. -->
 	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiConstantDefinition" phpcs-only="true" />
 	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiPropertyDefinition" />
@@ -85,6 +86,7 @@
 	<rule ref="SlevomatCodingStandard.ControlStructures.UselessTernaryOperator" />
 
 	<rule ref="SlevomatCodingStandard.Exceptions.ReferenceThrowableOnly" />
+	<rule ref="SlevomatCodingStandard.Exceptions.DisallowNonCapturingCatch" />
 
 	<rule ref="SlevomatCodingStandard.Functions.DisallowEmptyFunction" />
 	<rule ref="SlevomatCodingStandard.Functions.StaticClosure" />
