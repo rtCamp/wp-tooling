@@ -1,0 +1,68 @@
+name: Release
+
+# npm packages publish from publish-npm-packages.yml, not from here: npm's trusted publisher is tied to that file name.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Serialise runs so two merges in quick succession can't race on the release pull requests.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      composer_tags: ${{ steps.composer.outputs.tags }}
+    steps:
+      - name: Open or update the release pull requests, or publish the releases
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+      # The action names each release's outputs "<path>--<key>" and lists the released paths in paths_released. Always writes a JSON array, empty when no Composer package was released.
+      - name: List the Composer releases
+        id: composer
+        env:
+          OUTPUTS: ${{ toJSON(steps.release.outputs) }}
+        run: |
+          set -euo pipefail
+          tags=$(jq -c '. as $o
+            | ($o.paths_released // "[]" | fromjson)
+            | map(select(startswith("composer-packages/")) | $o[. + "--tag_name"] | select(. != null))' <<<"$OUTPUTS")
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "Composer releases: $tags"
+
+  # Tags created with GITHUB_TOKEN start no workflow runs, so release-php.yml's tag trigger never fires for release-please's tags.
+  release-php:
+    name: Publish ${{ matrix.tag }}
+    needs: release-please
+    if: needs.release-please.outputs.composer_tags != '[]'
+    strategy:
+      fail-fast: false # one mirror's failure must not hold back the other
+      matrix:
+        tag: ${{ fromJSON(needs.release-please.outputs.composer_tags) }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-php.yml
+    with:
+      tag: ${{ matrix.tag }}
+    # Listed by name rather than `secrets: inherit`, so release-php.yml only sees the deploy keys.
+    secrets:
+      SPLIT_KEY_PHPCS: ${{ secrets.SPLIT_KEY_PHPCS }}
+      SPLIT_KEY_PHPSTAN: ${{ secrets.SPLIT_KEY_PHPSTAN }}
