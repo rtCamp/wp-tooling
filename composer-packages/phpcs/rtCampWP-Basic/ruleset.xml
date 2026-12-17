@@ -42,6 +42,9 @@
 		</properties>
 	</rule>
 
+	<!-- Closing braces go on their own line. -->
+	<rule ref="Squiz.WhiteSpace.ScopeClosingBrace" />
+
 	<!-- WordPressVIPMinimum excludes these. The fixes only change whitespace. -->
 	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EmptyLines">
 		<severity>5</severity>
