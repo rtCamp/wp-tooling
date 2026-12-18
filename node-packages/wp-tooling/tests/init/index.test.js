@@ -293,6 +293,31 @@ describe('setup step failures and optional steps', () => {
 		expect(process.exitCode).toBe(1);
 	});
 
+	test('refreshes composer.lock before the autoloader when one exists', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'composer.lock', '{}');
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync.mock.calls.map(([, args]) => args[0])).toEqual([
+			'update',
+			'dump-autoload',
+		]);
+		expect(execFileSync.mock.calls[0][1]).toEqual(
+			expect.arrayContaining(['--lock', '--no-install'])
+		);
+	});
+
+	test('skips the lock refresh without a composer.lock', async () => {
+		touch(root, 'composer.json', '{}');
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync.mock.calls.map(([, args]) => args[0])).toEqual([
+			'dump-autoload',
+		]);
+	});
+
 	test.each(['initRepo', 'installGitHooks', 'commitAll'])(
 		'%s failure stops setup',
 		async (operation) => {
