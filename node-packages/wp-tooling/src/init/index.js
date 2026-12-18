@@ -9,8 +9,8 @@
  *
  * Flow: confirm -> name (validated) -> review identity -> select capabilities
  * -> confirm changes -> apply identity/version/capabilities -> persist
- * `.wp-scaffold.json` -> composer dump-autoload -> cleanup -> optional git + hooks
- * -> initial commit.
+ * `.wp-scaffold.json` -> refresh composer.lock and the autoloader -> cleanup
+ * -> optional git + hooks -> initial commit.
  */
 
 'use strict';
@@ -220,25 +220,39 @@ const contextFromIdentity = (config, targetId, existing) => {
 };
 
 /**
- * Run `composer dump-autoload` when a composer.json is present.
+ * Refresh composer.lock's content hash, which the package rename changes, and
+ * regenerate the autoloader, when a composer.json is present.
  *
  * @param {string} root - Project root.
  * @return {void}
  */
-const composerDump = (root) => {
+const composerRefresh = (root) => {
 	if (!fs.existsSync(path.join(root, 'composer.json'))) {
 		return;
 	}
-	const spin = ui.spinner('Running composer dump-autoload...');
+	const spin = ui.spinner('Running Composer...');
 	spin.start();
 	try {
+		if (fs.existsSync(path.join(root, 'composer.lock'))) {
+			execFileSync(
+				'composer',
+				[
+					'update',
+					'--lock',
+					'--no-install',
+					'--no-scripts',
+					'--no-audit',
+				],
+				{ cwd: root, stdio: 'pipe' }
+			);
+		}
 		execFileSync('composer', ['dump-autoload'], {
 			cwd: root,
 			stdio: 'pipe',
 		});
-		spin.succeed('Autoloader regenerated');
+		spin.succeed('Lock file and autoloader refreshed');
 	} catch (err) {
-		spin.fail('composer dump-autoload failed');
+		spin.fail('Composer failed');
 		throw err;
 	}
 };
@@ -458,10 +472,10 @@ const setupSteps = (config, root, flags) => {
 			},
 		},
 		{
-			name: 'Regenerate autoloader',
+			name: 'Refresh Composer files',
 			skip: (c) => c.cancelled || !steps.composer,
 			async run() {
-				composerDump(root);
+				composerRefresh(root);
 			},
 		},
 		{
