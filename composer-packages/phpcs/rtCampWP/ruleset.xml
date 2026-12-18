@@ -32,14 +32,6 @@
 		<severity>5</severity>
 	</rule>
 
-	<!-- WordPressVIPMinimum excludes these. -->
-	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EmptyLines">
-		<severity>5</severity>
-	</rule>
-	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EndLine">
-		<severity>5</severity>
-	</rule>
-
 	<!-- ==========================================================
 	     Doc blocks
 	     ========================================================== -->
@@ -60,24 +52,18 @@
 	     Slevomat — autofixable / code quality
 	     ========================================================== -->
 
-	<rule ref="SlevomatCodingStandard.Arrays.ArrayAccess" />
 	<rule ref="SlevomatCodingStandard.Arrays.DisallowImplicitArrayCreation" />
 
-	<rule ref="SlevomatCodingStandard.Classes.BackedEnumTypeSpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.ClassConstantVisibility" />
-	<rule ref="SlevomatCodingStandard.Classes.ClassMemberSpacing" />
-	<rule ref="SlevomatCodingStandard.Classes.ConstantSpacing" />
 	<!-- @todo: Allow autofix when using Slevomat 8.31.3 or later. -->
 	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiConstantDefinition" phpcs-only="true" />
 	<rule ref="SlevomatCodingStandard.Classes.DisallowMultiPropertyDefinition" />
-	<rule ref="SlevomatCodingStandard.Classes.DisallowStringExpressionPropertyFetch" />
 	<rule ref="SlevomatCodingStandard.Classes.EmptyLinesAroundClassBraces">
 		<properties>
 			<property name="linesCountAfterOpeningBrace" value="1" />
 			<property name="linesCountBeforeClosingBrace" value="0" />
 		</properties>
 	</rule>
-	<rule ref="SlevomatCodingStandard.Classes.EnumCaseSpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.ModernClassNameReference">
 		<properties>
 			<!-- $obj::class is PHP 8.0+; Slevomat ignores testVersion, so keep this off. -->
@@ -85,9 +71,7 @@
 		</properties>
 	</rule>
 	<rule ref="SlevomatCodingStandard.Classes.ParentCallSpacing" />
-	<rule ref="SlevomatCodingStandard.Classes.PropertySpacing" />
 	<rule ref="SlevomatCodingStandard.Classes.RequireSelfReference" />
-	<rule ref="SlevomatCodingStandard.Classes.TraitUseDeclaration" />
 	<rule ref="SlevomatCodingStandard.Classes.TraitUseSpacing">
 		<properties>
 			<!-- Must stay 1 to agree with EmptyLinesAroundClassBraces when a class opens with a trait use. -->
@@ -102,7 +86,6 @@
 
 	<rule ref="SlevomatCodingStandard.Exceptions.ReferenceThrowableOnly" />
 
-	<rule ref="SlevomatCodingStandard.Functions.ArrowFunctionDeclaration" />
 	<rule ref="SlevomatCodingStandard.Functions.DisallowEmptyFunction" />
 	<rule ref="SlevomatCodingStandard.Functions.StaticClosure" />
 	<rule ref="SlevomatCodingStandard.Functions.UnusedInheritedVariablePassedToClosure" />
@@ -113,23 +96,16 @@
 		</properties>
 	</rule>
 	<rule ref="SlevomatCodingStandard.Namespaces.MultipleUsesPerLine" />
-	<rule ref="SlevomatCodingStandard.Namespaces.NamespaceSpacing" />
 	<rule ref="SlevomatCodingStandard.Namespaces.UnusedUses">
 		<properties>
 			<property name="searchAnnotations" value="true" />
 		</properties>
 	</rule>
-	<rule ref="SlevomatCodingStandard.Namespaces.UseFromSameNamespace" />
-	<rule ref="SlevomatCodingStandard.Namespaces.UseSpacing" />
 
 	<rule ref="SlevomatCodingStandard.PHP.DisallowDirectMagicInvokeCall" />
 	<rule ref="SlevomatCodingStandard.PHP.OptimizedFunctionsWithoutUnpacking" />
 	<rule ref="SlevomatCodingStandard.PHP.ShortList" />
 	<rule ref="SlevomatCodingStandard.PHP.UselessParentheses" />
-	<rule ref="SlevomatCodingStandard.PHP.UselessSemicolon" />
-
-	<rule ref="SlevomatCodingStandard.TypeHints.NullableTypeForNullDefaultValue" />
-	<rule ref="SlevomatCodingStandard.TypeHints.NullTypeHintOnLastPosition" />
 
 	<rule ref="SlevomatCodingStandard.Variables.UnusedVariable">
 		<properties>
@@ -144,7 +120,6 @@
 
 	<rule ref="SlevomatCodingStandard.ControlStructures.RequireNullCoalesceOperator" />
 	<rule ref="SlevomatCodingStandard.Exceptions.DeadCatch" />
-	<rule ref="SlevomatCodingStandard.Functions.UselessParameterDefaultValue" />
 	<rule ref="SlevomatCodingStandard.Namespaces.FullyQualifiedExceptions" />
 	<rule ref="SlevomatCodingStandard.TypeHints.DeclareStrictTypes" />
 	<rule ref="SlevomatCodingStandard.Variables.DisallowVariableVariable" />
@@ -154,7 +129,6 @@
 	     Slevomat: type hints
 	     ========================================================== -->
 
-	<rule ref="SlevomatCodingStandard.TypeHints.LongTypeHints" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingAnyTypeHint" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.MissingTraversableTypeHintSpecification" />
 	<rule ref="SlevomatCodingStandard.TypeHints.ParameterTypeHint.UselessSuppress" />
