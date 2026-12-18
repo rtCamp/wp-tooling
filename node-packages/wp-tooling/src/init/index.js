@@ -9,8 +9,8 @@
  *
  * Flow: confirm -> name (validated) -> review identity -> select capabilities
  * -> confirm changes -> apply identity/version/capabilities -> persist
- * `.wp-scaffold.json` -> composer dump-autoload -> cleanup -> optional git + hooks
- * -> initial commit.
+ * `.wp-scaffold.json` -> composer dump-autoload -> cleanup -> lint:js:fix
+ * -> optional git + hooks -> initial commit.
  */
 
 'use strict';
@@ -244,6 +244,35 @@ const composerDump = (root) => {
 };
 
 /**
+ * Run the project's `lint:js:fix` script, when it has one. Renaming changes line
+ * lengths, so code the formatter wrapped for the starter's name can need
+ * rewrapping for the new one.
+ *
+ * @param {string} root - Project root.
+ * @return {void}
+ */
+const formatJs = (root) => {
+	const pkgPath = path.join(root, 'package.json');
+	if (
+		!fs.existsSync(pkgPath) ||
+		!JSON.parse(fs.readFileSync(pkgPath, 'utf8')).scripts?.['lint:js:fix']
+	) {
+		return;
+	}
+	const spin = ui.spinner('Running npm run lint:js:fix...');
+	spin.start();
+	try {
+		execFileSync('npm', ['run', 'lint:js:fix'], {
+			cwd: root,
+			stdio: 'pipe',
+		});
+		spin.succeed('JavaScript formatted');
+	} catch {
+		spin.fail('npm run lint:js:fix failed. Run it to see what it reports.');
+	}
+};
+
+/**
  * Build the ordered wizard steps for the setup flow.
  *
  * @param {Object} config - Per-project scaffold config.
@@ -469,6 +498,13 @@ const setupSteps = (config, root, flags) => {
 			skip: (c) => c.cancelled || !steps.cleanup,
 			async run() {
 				runCleanup(root, config.cleanup?.targets, ui);
+			},
+		},
+		{
+			name: 'Format JavaScript',
+			skip: (c) => c.cancelled,
+			async run() {
+				formatJs(root);
 			},
 		},
 		{
