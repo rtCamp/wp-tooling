@@ -412,6 +412,49 @@ describe('install-hooks runCli', () => {
 		}
 	});
 
+	test('below the top of a git repo keeps existing hooks without asking', async () => {
+		const repo = tmpRepo(register);
+		const hook = path.join(resolveHooksDir(repo), 'pre-commit');
+		fs.writeFileSync(hook, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+		const pkg = path.join(repo, 'plugins', 'acme');
+		fs.mkdirSync(pkg, { recursive: true });
+		process.chdir(pkg);
+		Object.defineProperty(process.stdin, 'isTTY', {
+			value: true,
+			configurable: true,
+		});
+		const confirm = jest.fn(async () => true);
+		let runInTerminal;
+		jest.isolateModules(() => {
+			jest.doMock('../../src/ui', () => ({
+				...jest.requireActual('../../src/ui'),
+				confirm,
+			}));
+			({ runCli: runInTerminal } = require('../../src/hooks/install'));
+		});
+		jest.dontMock('../../src/ui');
+
+		const code = await runInTerminal([]);
+		expect(code).toBe(0);
+		expect(confirm).not.toHaveBeenCalled();
+		expect(fs.readFileSync(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+	});
+
+	test('below the top of a git repo installs missing hooks', async () => {
+		const repo = tmpRepo(register);
+		const pkg = path.join(repo, 'plugins', 'acme');
+		fs.mkdirSync(pkg, { recursive: true });
+		process.chdir(pkg);
+
+		const code = await runCli([]);
+		expect(code).toBe(0);
+		for (const name of TEMPLATES) {
+			expect(fs.existsSync(path.join(resolveHooksDir(repo), name))).toBe(
+				true
+			);
+		}
+	});
+
 	test('outside a git repo exits 1 with a clear stderr message', async () => {
 		const bare = tmpDir(register);
 		process.chdir(bare);
