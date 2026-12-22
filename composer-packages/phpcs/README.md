@@ -19,7 +19,7 @@ Shared PHP_CodeSniffer standards for rtCamp WordPress projects. They combine sni
 - [WordPress Coding Standards](https://github.com/WordPress/WordPress-Coding-Standards) (WPCS)
 - [Automattic VIP Coding Standards](https://github.com/Automattic/VIP-Coding-Standards)
 - [PHPCompatibility](https://github.com/PHPCompatibility/PHPCompatibility) and [PHPCompatibilityWP](https://github.com/PHPCompatibility/PHPCompatibilityWP)
-- [Slevomat Coding Standard](https://github.com/slevomat/coding-standard) (`rtCampWP` only)
+- [Slevomat Coding Standard](https://github.com/slevomat/coding-standard) (autofixable formatting sniffs in `rtCampWP-Basic`, the rest in `rtCampWP`)
 
 ## Standards
 
