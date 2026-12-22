@@ -909,16 +909,16 @@ describe('first-setup cleanup moves and key removals', () => {
 			touch(root, '.wp-init-trash-abc123/0/SECURITY.md', 'removed');
 			const before = snapshot(root);
 			const paths = tree(root);
-			await capture(async () => {
-				await expect(
-					run(cleanupConfig, {
-						root,
-						argv: [...extra, '--yes', '--name=Cedar Blog'],
-					})
-				).rejects.toThrow(
-					/Found \.wp-init-trash-abc123 from an earlier setup/
-				);
-			});
+			const output = await capture(() =>
+				run(cleanupConfig, {
+					root,
+					argv: [...extra, '--yes', '--name=Cedar Blog'],
+				})
+			);
+			expect(output.stdout + output.stderr).toContain(
+				'Found .wp-init-trash-abc123 from an earlier setup'
+			);
+			expect(process.exitCode).toBe(1);
 			expect(snapshot(root)).toEqual(before);
 			expect(tree(root)).toEqual(paths);
 		}

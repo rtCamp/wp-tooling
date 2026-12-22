@@ -616,7 +616,7 @@ const setupFlow = async (config, root, flags) => {
 	// Never delete it here: it may hold the only copy of what a crashed setup removed.
 	const leftover = fs.readdirSync(root).find(isTrash);
 	if (leftover) {
-		throw new Error(
+		throw usageError(
 			`Found ${leftover} from an earlier setup. It holds files that setup removed or replaced; if that setup did not finish, restore the project from version control first. Delete ${leftover}, then run setup again.`
 		);
 	}
