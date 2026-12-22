@@ -1,5 +1,5 @@
 name: Bug report
-description: A wp-tooling command, config package or coding standard misbehaves.
+description: Something in wp-tooling, its config packages, wp-phpcs or wp-phpstan misbehaves.
 type: Bug
 labels:
   - "Type: Bug"
@@ -7,14 +7,14 @@ body:
   - type: markdown
     attributes:
       value: >-
-        Only the first field is required. This repository is public, so leave
-        out secrets, client names and private URLs.
-        `rtcamp/wp-phpcs` and `rtcamp/wp-phpstan` issues belong here too.
+        Found a security issue? Please
+        [report it privately](https://github.com/rtCamp/wp-tooling/security/advisories/new)
+        instead.
   - type: textarea
     id: what-happened
     attributes:
       label: What happened?
-      description: What you saw and what you expected. Errors, logs and screenshots can go here.
+      description: What you saw and what you expected. Paste errors, logs or screenshots here, with passwords, keys and private details removed.
     validations:
       required: true
   - type: textarea
@@ -28,7 +28,7 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: The package and its version, and Node, PHP or the OS, if they matter here.
+      description: The package and its version, and your Node or PHP version.
       placeholder: "@rtcamp/wp-tooling 2.0.0, Node 24"
     validations:
       required: false

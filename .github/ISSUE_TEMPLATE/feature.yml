@@ -1,15 +1,9 @@
 name: Feature request
-description: Suggest a new command, flag, scaffold, config or coding-standard rule.
+description: Suggest a change to wp-tooling, its config packages, wp-phpcs or wp-phpstan.
 type: Feature
 labels:
   - "Type: Feature"
 body:
-  - type: markdown
-    attributes:
-      value: >-
-        Only the first field is required. This repository is public, so leave
-        out secrets, client names and private URLs.
-        `rtcamp/wp-phpcs` and `rtcamp/wp-phpstan` issues belong here too.
   - type: textarea
     id: problem
     attributes:
