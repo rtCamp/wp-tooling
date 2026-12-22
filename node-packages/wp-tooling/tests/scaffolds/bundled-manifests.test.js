@@ -168,6 +168,18 @@ describe('wiring targetFile normalisation', () => {
 		expect(target).not.toContain('..');
 	});
 
+	it('emits a `..`-free targetFile for wp/module', async () => {
+		const r = registry;
+		const result = await r.execute(
+			'wp/module',
+			{ name: 'Probe', kind: 'probe' },
+			{ dryRun: true, cwd: makeTmpDir() }
+		);
+		const target = result.ai.wiring[0].targetFile;
+		expect(target).toBe('includes/Main.php');
+		expect(target).not.toContain('..');
+	});
+
 	it('drops a wiring target that normalises outside the project', async () => {
 		const r = registry;
 		// `wp/cli` wires into `{{base_path}}/../Modules/CLI.php`. A single
