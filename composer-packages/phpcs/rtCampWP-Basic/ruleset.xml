@@ -42,4 +42,37 @@
 		</properties>
 	</rule>
 
+	<!-- Closing braces go on their own line. -->
+	<rule ref="Squiz.WhiteSpace.ScopeClosingBrace" />
+
+	<!-- WordPressVIPMinimum excludes these. The fixes only change whitespace. -->
+	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EmptyLines">
+		<severity>5</severity>
+	</rule>
+	<rule ref="Squiz.WhiteSpace.SuperfluousWhitespace.EndLine">
+		<severity>5</severity>
+	</rule>
+
+	<!-- ==========================================================
+	     Slevomat: autofixable smells.
+	     ========================================================== -->
+
+	<rule ref="SlevomatCodingStandard.Arrays.ArrayAccess" />
+	<rule ref="SlevomatCodingStandard.Classes.BackedEnumTypeSpacing" />
+	<rule ref="SlevomatCodingStandard.Classes.ClassMemberSpacing" />
+	<rule ref="SlevomatCodingStandard.Classes.ConstantSpacing" />
+	<rule ref="SlevomatCodingStandard.Classes.DisallowStringExpressionPropertyFetch" />
+	<rule ref="SlevomatCodingStandard.Classes.EnumCaseSpacing" />
+	<rule ref="SlevomatCodingStandard.Classes.PropertySpacing" />
+	<rule ref="SlevomatCodingStandard.Classes.TraitUseDeclaration" />
+	<rule ref="SlevomatCodingStandard.Functions.ArrowFunctionDeclaration" />
+	<rule ref="SlevomatCodingStandard.Functions.UselessParameterDefaultValue" />
+	<rule ref="SlevomatCodingStandard.Namespaces.NamespaceSpacing" />
+	<rule ref="SlevomatCodingStandard.Namespaces.UseFromSameNamespace" />
+	<rule ref="SlevomatCodingStandard.Namespaces.UseSpacing" />
+	<rule ref="SlevomatCodingStandard.PHP.UselessSemicolon" />
+	<rule ref="SlevomatCodingStandard.TypeHints.LongTypeHints" />
+	<rule ref="SlevomatCodingStandard.TypeHints.NullableTypeForNullDefaultValue" />
+	<rule ref="SlevomatCodingStandard.TypeHints.NullTypeHintOnLastPosition" />
+
 </ruleset>

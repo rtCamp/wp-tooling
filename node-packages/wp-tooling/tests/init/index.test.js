@@ -293,6 +293,49 @@ describe('setup step failures and optional steps', () => {
 		expect(process.exitCode).toBe(1);
 	});
 
+	test("runs the project's lint:js:fix after the rename", async () => {
+		touch(
+			root,
+			'package.json',
+			JSON.stringify({ scripts: { 'lint:js:fix': 'eslint --fix' } })
+		);
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync).toHaveBeenCalledWith(
+			'npm',
+			['run', 'lint:js:fix'],
+			expect.objectContaining({ cwd: root })
+		);
+	});
+
+	test('a failed lint:js:fix warns and setup still completes', async () => {
+		touch(
+			root,
+			'package.json',
+			JSON.stringify({ scripts: { 'lint:js:fix': 'eslint --fix' } })
+		);
+		execFileSync.mockImplementation(() => {
+			throw new Error('eslint failed');
+		});
+		const output = await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(output.stdout + output.stderr).toContain(
+			'npm run lint:js:fix failed'
+		);
+		expect(git.commitAll).toHaveBeenCalled();
+		expect(process.exitCode).toBeUndefined();
+	});
+
+	test('skips formatting without a lint:js:fix script', async () => {
+		touch(root, 'package.json', JSON.stringify({ scripts: {} }));
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync).not.toHaveBeenCalled();
+	});
+
 	test.each(['initRepo', 'installGitHooks', 'commitAll'])(
 		'%s failure stops setup',
 		async (operation) => {
