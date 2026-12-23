@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - `setup/vitest` scaffold: `vitest.config.mjs` runs tests in Node and `*.jsdom.test.*` files in jsdom with React Testing Library, and `test:js:coverage` writes `tests/logs/lcov.info`.
+
 ### Deprecated
 
 - `setup/jest`: WordPress retired `@wordpress/jest-preset-default`. Use `setup/vitest`.

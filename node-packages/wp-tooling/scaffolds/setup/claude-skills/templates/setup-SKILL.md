@@ -84,7 +84,7 @@ grep -A 8 '"autoload"' composer.json 2>/dev/null
 
 ```bash
 ls .editorconfig phpcs.xml.dist phpstan.neon.dist eslint.config.js .stylelintrc.js \
-   phpunit.xml.dist jest.config.js .pa11yci.json 2>/dev/null
+   phpunit.xml.dist {jest,vitest}.config.{js,cjs,mjs,ts,cts,mts,json} .pa11yci.json 2>/dev/null
 ```
 
 **Existing namespace (if PSR-4 missing):**
