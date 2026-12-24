@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `setup/vitest` scaffold: `vitest.config.mjs` runs tests in Node and `*.jsdom.test.*` files in jsdom with React Testing Library, and `test:js:coverage` writes `tests/logs/lcov.info`.
+
+### Deprecated
+
+- `setup/jest`: WordPress retired `@wordpress/jest-preset-default`. Use `setup/vitest`.
+
 ### Fixed
 
 - `init` refreshes `composer.lock` after it renames the package in `composer.json`, by running `composer update --lock --no-install --no-scripts --no-audit` before `composer dump-autoload`. It updates the lock file's `content-hash` (and `plugin-api-version`, if your Composer is newer), and installs nothing. The stale hash failed `composer validate`, which rtCamp/wp-shared-workflows' PHP lint job runs first, in every newly initialized theme and plugin. If the refresh fails, for example without a network, `init` warns and continues. Without a `composer.lock`, nothing changes.
