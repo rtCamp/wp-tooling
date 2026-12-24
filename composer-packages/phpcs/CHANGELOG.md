@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-04
+
+### Changed
+
+- **Breaking:** require `phpcompatibility/phpcompatibility-wp` `^3.0.0-alpha` (PHPCompatibility 10). It flags PHP 8.4 deprecations such as implicitly nullable parameters, and configs that name a renamed PHPCompatibility sniff stop running. Projects need `"minimum-stability": "alpha"` (or `"dev"`) with `"prefer-stable": true` to install it.
+
 ## [1.0.1] - 2026-10-01
 
 ### Added
