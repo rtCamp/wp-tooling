@@ -126,7 +126,7 @@ The `inputs[]` array is the authoritative declaration. For each input the engine
 1. Explicit `--key=value` passed to `add`.
 2. `discover_from` (see below).
 3. `default`.
-4. Error `EMISSINGINPUT` if the field is `required: true` and the value is missing or blank. An empty `--key=` or an Enter at the prompt is not a value.
+4. Error `EMISSINGINPUT` if the field is `required: true` and the value is missing or blank.
 5. Error `EINVALIDINPUT` if the resolved value falls outside a declared `enum`.
 
 An explicit value always wins over discovery, so AI/CLI callers are never overridden.
@@ -172,6 +172,7 @@ Available via `transform`:
 - `php-escape`: escapes backslashes and apostrophes for a PHP string enclosed in single quotes.
 - `js-string`: emits a complete JavaScript string literal, escaping control characters and choosing the quote style used by the formatter. Templates do not add surrounding quotes.
 - `php-project-root`: derives a PHP expression from a project-relative directory (`inc/Blocks` → `dirname( __DIR__, 2 )`, `.` → `__DIR__`). Block and script module scaffolds use it to find their project root with custom source layouts.
+- `neon-list`: `inc/, my-plugin.php` → `'inc/', 'my-plugin.php'` (quotes each comma-separated value for a NEON list and drops empty ones). Templates add the surrounding brackets.
 - `shell-escape`: `my plugin` → `'my plugin'` (POSIX-quote one shell argument; safe values like `wp-content/plugins/x` stay bare)
 
 Transforms are applied after the value is resolved. Add new transforms in `src/scaffolds/render.js` (`TRANSFORMS` map).

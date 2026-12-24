@@ -192,11 +192,13 @@ For lint and test setup scaffolds:
 
 ```bash
 npx wp-tooling add lint/phpcs/vip --non-interactive --json --cwd .
-npx wp-tooling add lint/phpstan    --non-interactive --json --cwd . --paths=includes
+npx wp-tooling add lint/phpstan    --non-interactive --json --cwd . --paths='includes/, my-plugin.php'
 npx wp-tooling add lint/eslint     --non-interactive --json --cwd .
 npx wp-tooling add setup/phpunit   --non-interactive --json --cwd . --source-dir=includes
 npx wp-tooling add setup/pa11y     --non-interactive --json --cwd . --base-url=http://localhost:8888
 ```
+
+For `lint/phpstan`, list every directory and root file that holds the project's own PHP in `--paths`. To change the paths later, edit `phpstan.neon.dist`, because a rerun skips the existing file and ignores a new `--paths`.
 
 Process each result before running the next:
 

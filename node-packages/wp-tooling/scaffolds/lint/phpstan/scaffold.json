@@ -8,7 +8,8 @@
 		{
 			"key": "paths",
 			"description": "Files and directories holding your own PHP, comma-separated, e.g. `inc/, my-plugin.php`. PHPStan stops on one that doesn't exist.",
-			"required": true
+			"required": true,
+			"transform": "neon-list"
 		}
 	],
 	"files": [
@@ -18,14 +19,12 @@
 		}
 	],
 	"composer_dev_dependencies": {
-		"phpstan/phpstan": "^2.0",
-		"szepeviktor/phpstan-wordpress": "^2.0",
-		"rtcamp/wp-phpstan": "^1.0"
+		"rtcamp/wp-phpstan": "^2.0"
 	},
 	"scripts": {
 		"composer": {
-			"analyse": "phpstan analyse --configuration=phpstan.neon.dist",
-			"analyse:baseline": "phpstan analyse --configuration=phpstan.neon.dist --generate-baseline"
+			"analyse": "phpstan analyse --configuration=phpstan.neon.dist --memory-limit=1G",
+			"analyse:baseline": "phpstan analyse --configuration=phpstan.neon.dist --memory-limit=1G --generate-baseline"
 		}
 	}
 }
