@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Init `cleanup.replace` and `cleanup.unset` — declarative first-setup cleanup for starters. `replace: [{ from, to }]` moves each `from` file over its `to` (creating parent directories), so a starter can ship project-facing copies of files such as `README.md`, written with the usual placeholders that the identity pass has already replaced by then. `unset: [{ file, keys }]` deletes the listed top-level keys from a JSON file (for example the starter's own `homepage` / `repository` / `bugs` in `package.json`), keeping its indentation, LF/CRLF line endings, single-line layout and trailing newline. Both run in the Cleanup step before `cleanup.targets` are deleted, so the copies can live in one folder that is itself a target. A missing source or file is warned about and skipped, an identical source and destination is noted and skipped, and every source is checked and every JSON file parsed before the first write. `validatePaths` rejects malformed entries (including empty or repeated `keys`), paths outside the root, a destination or JSON file at or under a `cleanup.targets` entry, a source or destination listed twice, a source that is another pair's destination, a destination under a source or another pair's destination, a JSON file listed twice, and a JSON edit on a moved file. See [Init cleanup and recovery](docs/init-cleanup.md). Configs without the keys behave as before.
+- `setup/vitest` scaffold: `vitest.config.mjs` runs tests in Node and `*.jsdom.test.*` files in jsdom with React Testing Library, and `test:js:coverage` writes `tests/logs/lcov.info`.
+
+### Deprecated
+
+- `setup/jest`: WordPress retired `@wordpress/jest-preset-default`. Use `setup/vitest`.
+
 ### Fixed
 
 - `lint/phpstan` asks for the PHP to analyse through a required `paths` input (comma-separated, e.g. `--paths='inc/, my-plugin.php'`) instead of hardcoding `src` and `includes`. PHPStan stops with `Path … does not exist` on a missing `paths` entry, so `composer analyse` failed in every project without both directories, including the rtCamp plugin and theme skeletons, which use `inc/`. The excludes shrink to optional `vendor` and `node_modules`.
@@ -21,11 +30,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - A required scaffold input given an empty or whitespace-only value (`--paths=`, or Enter at the prompt) counts as missing. Non-interactive runs fail with `EMISSINGINPUT` and the prompt asks again.
 - `lint/phpstan` installs `rtcamp/wp-phpstan` 2, so new projects run PHPStan at level 8 instead of 5. The config sets `level: 8` and a `phpVersion` range of PHP 8.2 to 8.6 itself, so a baseline update doesn't change them. `composer analyse` and `composer analyse:baseline` pass `--memory-limit=1G`.
+- Init rejects config paths that contain `\` or start with a drive letter, before it changes any file. They only resolve on Windows, so other systems skipped or misnamed the files. Use `/`, which works on every OS.
 - `detect-changes` counts `.cjs`, `.mjs`, `.jsx`, `.ts`, `.cts`, `.mts` and `.tsx` files in the `js` bucket, not just `.js` and Jest snapshots, so ES-module and TypeScript changes trigger the jobs gated on `js-count`.
 - `detect-changes` counts linter configs in the bucket they configure. The `css` bucket gains `.stylelintrc*`, `stylelint.config.*` and `.stylelintignore`. The `js` bucket gains `.eslintrc*`, `.eslintignore`, `.prettierrc*`, `.prettierignore`, `.babelrc*` and `babel.config.json`; `eslint.config.*`, `prettier.config.*` and `babel.config.js` already matched by extension. A config-only change used to skip the linter whose rules it changed.
 - `detect-changes` diffs with `--no-renames`, so a rename lists the old path as well as the new one and a caller can treat the old path as removed. `total-count` counts a rename as two files.
 - `lint/eslint` installs `@rtcamp/eslint-config` 2 with `@wordpress/eslint-plugin` 28, the version `@wordpress/scripts` 37 depends on, plus `eslint-plugin-jest` 29, which the config made an optional peer in 2.0. The rendered `eslint.config.js` uses the `@rtcamp/eslint-config/jest` entry when Jest is installed and the default (Vitest) entry otherwise. `lint:js` and `lint:js:fix` lint the `src` and `assets` directories instead of `*.js` globs, so `.jsx` and TypeScript files are linted too. The `setup` skill and `docs/examples.md` show the same pins and scripts.
 - `lint/stylelint` installs `@rtcamp/stylelint-config` 2 with `@wordpress/stylelint-config` 27, Stylelint 17 and `stylelint-scss` 7, the versions `@wordpress/scripts` 37 depends on.
+- Init cleanup runs on first setup only. `--reinit` and manage mode no longer delete `cleanup.targets`, so a file a project creates at a target path (its own `SECURITY.md`, a regenerated `languages/`) survives, and a starter no longer needs a `.wp-scaffold.json` check in its config to keep repository files out of re-runs.
+- A failed init setup undoes its changes, so running it again is a clean first setup. `.wp-scaffold.json` is now written after every step that can fail setup; the order is identity, examples and features, cleanup, Composer, `.wp-scaffold.json`, `lint:js:fix`, then Git. Until the marker exists, identity edits, example removal, FeatureApi changes, cleanup moves, key removals and deletions, the `composer.lock` refresh, and a `vendor/` folder Composer created are recorded and undone on failure. Deleted and overwritten paths wait in a `.wp-init-trash-*` folder that is removed once setup finishes, or kept and named when an undo step fails. A failed undo stops the rollback, so older changes never overwrite a file that did not go back, and setup reports what could not be undone instead of claiming a clean rollback. Setup refuses to start while a `.wp-init-trash-*` folder exists and skips the initial commit when it cannot remove one, so the folder is never rewritten or committed. A failed `--reinit` restores the previous identity file. Composer's changes to an existing `vendor/`, feature hooks that write with `fs` directly, and the Git steps are not undone. Before, a failure after `.wp-scaffold.json` was written left a half-set-up project that the next run treated as already initialized.
+
+### Removed
+
+- **Breaking:** the init `--clean` / `-c` flag. Cleanup runs once, during first setup, so a cleanup-only run had no use left, and on a set-up project it deleted the project's own files at target paths. Passing it is now an unknown-argument error. A project whose earlier setup stopped before cleanup finished should delete the paths in its starter's `cleanup.targets` by hand.
 
 ## [2.0.0] - 2026-10-01
 

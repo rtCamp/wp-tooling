@@ -60,14 +60,14 @@ npx wp-tooling <command> --help                      # options for any command
 
 ## Scaffolds
 
-46 scaffolds; the code scaffolds also generate their tests:
+47 scaffolds; the code scaffolds also generate their tests:
 
 | Group | Scaffolds |
 | --- | --- |
 | `wp/*` | admin page, dynamic and interactive blocks, WP-CLI command, custom post type, cron, module, registrable, REST controller, settings page, shortcode, taxonomy, user role |
 | `wp-api/*` | block bindings, script modules, speculative loading |
 | `utility/*` | wiring for the wp-primitives cache, feature selector, logger, timer and transients |
-| `setup/*` | Claude skills, EditorConfig, Jest, pa11y, performance, PHPUnit, PSR-4, Tailwind |
+| `setup/*` | Claude skills, EditorConfig, Jest (deprecated), pa11y, performance, PHPUnit, PSR-4, Tailwind, Vitest |
 | `lint/*` | ESLint, Stylelint, PHPCS (core, full and VIP), PHPStan, i18n |
 | `ci/*` | GitHub Actions for lint, tests, build, build artifacts, accessibility and WordPress.org deploys |
 
@@ -97,6 +97,7 @@ The same functionality is available from code:
 - [AI orchestration](https://github.com/rtCamp/wp-tooling/blob/main/node-packages/wp-tooling/docs/ai-orchestration.md)
 - [The wp-primitives contract](https://github.com/rtCamp/wp-tooling/blob/main/node-packages/wp-tooling/docs/wp-primitives-contract.md)
 - [Editor setup](https://github.com/rtCamp/wp-tooling/blob/main/node-packages/wp-tooling/docs/editor-setup.md)
+- [Init cleanup and recovery](https://github.com/rtCamp/wp-tooling/blob/main/node-packages/wp-tooling/docs/init-cleanup.md): first-setup file moves, JSON key removal and deletions, and how a failed setup is undone
 - [CHANGELOG](https://github.com/rtCamp/wp-tooling/blob/main/node-packages/wp-tooling/CHANGELOG.md)
 
 ## Related packages
