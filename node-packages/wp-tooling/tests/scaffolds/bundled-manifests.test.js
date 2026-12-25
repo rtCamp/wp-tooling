@@ -1194,6 +1194,25 @@ describe('setup/vitest', () => {
 		).not.toThrow();
 	});
 
+	it('inlines WordPress packages but not the dependencies nested in them', async () => {
+		const target = makeTmpDir();
+		await registry.execute('setup/vitest', {}, { cwd: target });
+
+		const config = fs.readFileSync(
+			path.join(target, 'vitest.config.mjs'),
+			'utf8'
+		);
+		const inline = new RegExp(config.match(/inline: \[ \/(.+)\/ \]/)[1]);
+		const blocks = 'node_modules/@wordpress/blocks';
+		expect(inline.test(`${blocks}/src/index.js`)).toBe(true);
+		expect(
+			inline.test(`${blocks}/node_modules/@wordpress/data/src/index.js`)
+		).toBe(true);
+		expect(inline.test(`${blocks}/node_modules/uuid/wrapper.mjs`)).toBe(
+			false
+		);
+	});
+
 	it('writes a directory with a quote in it as a valid string', async () => {
 		const target = makeTmpDir();
 		const result = await registry.execute(
