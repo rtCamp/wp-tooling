@@ -542,6 +542,13 @@ const setupSteps = (config, root, flags) => {
 							fs.rmSync(vendor, { recursive: true, force: true })
 						);
 					}
+					const lock = path.join(root, 'composer.lock');
+					if (fs.existsSync(lock)) {
+						const original = fs.readFileSync(lock);
+						c.journal.record(() =>
+							fs.writeFileSync(lock, original)
+						);
+					}
 				}
 				composerRefresh(root);
 			},

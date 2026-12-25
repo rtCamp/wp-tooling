@@ -311,6 +311,25 @@ describe('setup step failures and optional steps', () => {
 		);
 	});
 
+	test('Composer failure restores a composer.lock it already refreshed', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'composer.lock', 'old hash');
+		const before = snapshot(root);
+		execFileSync
+			.mockImplementationOnce(() =>
+				touch(root, 'composer.lock', 'new hash')
+			)
+			.mockImplementationOnce(() => {
+				throw new Error('dump-autoload failed');
+			});
+		await capture(async () => {
+			await expect(
+				run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+			).rejects.toThrow('dump-autoload failed');
+		});
+		expect(snapshot(root)).toEqual(before);
+	});
+
 	test('refreshes composer.lock before the autoloader when one exists', async () => {
 		touch(root, 'composer.json', '{}');
 		touch(root, 'composer.lock', '{}');

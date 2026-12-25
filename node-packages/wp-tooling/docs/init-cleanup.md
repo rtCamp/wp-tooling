@@ -34,7 +34,7 @@ A missing source or JSON file produces a warning and is skipped. Identical sourc
 - example removal and marker stripping
 - feature changes made through the FeatureApi (`api.write`, `api.remove`, `api.editJson`, `api.setEnv`, `api.setDefine`)
 - cleanup moves, JSON key removals and target deletions
-- a `vendor/` folder that `composer dump-autoload` created
+- the `composer.lock` refresh, and a `vendor/` folder that `composer dump-autoload` created
 
 Deleted and overwritten paths are kept in a `.wp-init-trash-*` folder in the project root until setup finishes, then that folder is removed. If it cannot be removed, setup warns and skips the initial commit so the folder never lands in Git; delete it, then commit. After a failure, setup reports the error and that its changes were undone; there is no `.wp-scaffold.json`, so fixing the problem and running `npm run init` again is a clean first setup. A failed `--reinit` restores the previous `.wp-scaffold.json` and files the same way.
 
