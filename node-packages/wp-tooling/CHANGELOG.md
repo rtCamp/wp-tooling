@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-25
+
 ### Added
 
 - Init `cleanup.replace` and `cleanup.unset` — declarative first-setup cleanup for starters. `replace: [{ from, to }]` moves each `from` file over its `to` (creating parent directories), so a starter can ship project-facing copies of files such as `README.md`, written with the usual placeholders that the identity pass has already replaced by then. `unset: [{ file, keys }]` deletes the listed top-level keys from a JSON file (for example the starter's own `homepage` / `repository` / `bugs` in `package.json`), keeping its indentation, LF/CRLF line endings, single-line layout and trailing newline. Both run in the Cleanup step before `cleanup.targets` are deleted, so the copies can live in one folder that is itself a target. A missing source or file is warned about and skipped, an identical source and destination is noted and skipped, and every source is checked and every JSON file parsed before the first write. `validatePaths` rejects malformed entries (including empty or repeated `keys`), paths outside the root, a destination or JSON file at or under a `cleanup.targets` entry, a source or destination listed twice, a source that is another pair's destination, a destination under a source or another pair's destination, a JSON file listed twice, and a JSON edit on a moved file. See [Init cleanup and recovery](docs/init-cleanup.md). Configs without the keys behave as before.
