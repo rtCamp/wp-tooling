@@ -126,7 +126,7 @@ The `inputs[]` array is the authoritative declaration. For each input the engine
 1. Explicit `--key=value` passed to `add`.
 2. `discover_from` (see below).
 3. `default`.
-4. Error `EMISSINGINPUT` if the field is `required: true`.
+4. Error `EMISSINGINPUT` if the field is `required: true` and the value is missing or blank.
 5. Error `EINVALIDINPUT` if the resolved value falls outside a declared `enum`.
 
 An explicit value always wins over discovery, so AI/CLI callers are never overridden.
@@ -172,6 +172,7 @@ Available via `transform`:
 - `php-escape`: escapes backslashes and apostrophes for a PHP string enclosed in single quotes.
 - `js-string`: emits a complete JavaScript string literal, escaping control characters and choosing the quote style used by the formatter. Templates do not add surrounding quotes.
 - `php-project-root`: derives a PHP expression from a project-relative directory (`inc/Blocks` → `dirname( __DIR__, 2 )`, `.` → `__DIR__`). Block and script module scaffolds use it to find their project root with custom source layouts.
+- `neon-list`: `inc/, my-plugin.php` → `'inc/', 'my-plugin.php'` (quotes each comma-separated value for a NEON list and drops empty ones). Templates add the surrounding brackets.
 - `shell-escape`: `my plugin` → `'my plugin'` (POSIX-quote one shell argument; safe values like `wp-content/plugins/x` stay bare)
 
 Transforms are applied after the value is resolved. Add new transforms in `src/scaffolds/render.js` (`TRANSFORMS` map).
@@ -216,7 +217,7 @@ The engine never edits existing files. When a scaffold needs to register itself 
 
 Each entry:
 
-- `target_file`: path to the file, relative to the project root. Placeholders allowed. The engine normalises the rendered path, so `{{base_path}}/../Modules/Cli.php` reaches the AI as `includes/Modules/Cli.php` — write the `..` form rather than duplicating a path input. An entry whose path still resolves outside the project after normalising is dropped with a warning.
+- `target_file`: path to the file, relative to the project root. Placeholders allowed. The engine normalises the rendered path, so `{{base_path}}/../Modules/CLI.php` reaches the AI as `includes/Modules/CLI.php` — write the `..` form rather than duplicating a path input. An entry whose path still resolves outside the project after normalising is dropped with a warning.
 - `anchor`: grep-able string that hints at insertion point (e.g. `// scaffold:cli-commands`). Anchors are useful but not load-bearing; the AI falls back to pattern sampling. Either way it refuses to insert inside a `// wp:example:<key>` … `:end` region, since `wp-tooling init` deletes those body and all.
 - `snippet_template`: the snippet to insert. Mustache placeholders are rendered before the snippet is emitted.
 - `description`: explains intent. The AI uses this when asking the developer for consent.

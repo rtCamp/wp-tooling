@@ -31,7 +31,7 @@ Phase A — Project setup:
   1. setup/editorconfig       → .editorconfig
   2. setup/psr4               → composer.json wiring (Acme\InventoryManager → includes/)
   3. lint/phpcs/full          → phpcs.xml.dist (rtCampWP) + composer.json wiring
-  4. lint/phpstan             → phpstan.neon.dist (level 5)
+  4. lint/phpstan             → phpstan.neon.dist
   5. lint/eslint              → eslint.config.js
   6. setup/phpunit            → phpunit.xml.dist, tests/bootstrap.php
 
@@ -52,7 +52,7 @@ Confirm?
 npx wp-tooling add setup/editorconfig --non-interactive --json --cwd .
 npx wp-tooling add setup/psr4         --non-interactive --json --cwd . --namespace='Acme\InventoryManager' --base_path=includes
 npx wp-tooling add lint/phpcs/full    --non-interactive --json --cwd .
-npx wp-tooling add lint/phpstan       --non-interactive --json --cwd .
+npx wp-tooling add lint/phpstan       --non-interactive --json --cwd . --paths='includes/, acme-inventory-manager.php'
 npx wp-tooling add lint/eslint        --non-interactive --json --cwd .
 npx wp-tooling add setup/phpunit      --non-interactive --json --cwd . --source_dir=includes
 npx wp-tooling add wp/cpt             --non-interactive --json --cwd . --slug=product --singular=Product --plural=Products --namespace='Acme\InventoryManager' --base_path=includes
@@ -461,7 +461,7 @@ Phase A — Project setup:
 Phase B — Feature scaffolds:
   wp/cli (--name=optimize-images, --singleton=false)
 
-Skipped: lint/eslint, lint/stylelint, setup/jest, setup/pa11y (no JS/CSS, no a11y tests asked).
+Skipped: lint/eslint, lint/stylelint, setup/vitest, setup/pa11y (no JS/CSS, no a11y tests asked).
 ```
 
 **Final state after run:**

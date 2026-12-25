@@ -227,6 +227,16 @@ describe('applyTransform', () => {
 		expect(applyTransform('', 'shell-escape')).toBe("''");
 	});
 
+	it.each([
+		['inc/, acme.php', "'inc/', 'acme.php'"],
+		['inc,,', "'inc'"],
+		['[legacy], a: b', "'[legacy]', 'a: b'"],
+		["it's", "'it''s'"],
+		[',', ''],
+	])('neon-list quotes each value in %j', (value, expected) => {
+		expect(applyTransform(value, 'neon-list')).toBe(expected);
+	});
+
 	it('returns value unchanged when no transform', () => {
 		expect(applyTransform('Foo', undefined)).toBe('Foo');
 	});

@@ -66,6 +66,27 @@ function resolveHooksDir(repoRoot) {
 }
 
 /**
+ * Whether `dir` is below the top of its git work tree. False outside a repo.
+ *
+ * @param {string} dir Directory to inspect.
+ * @return {boolean} True below the top.
+ */
+function isBelowTopLevel(dir) {
+	try {
+		return (
+			execFileSync('git', ['rev-parse', '--show-prefix'], {
+				cwd: dir,
+				stdio: ['ignore', 'pipe', 'ignore'],
+			})
+				.toString()
+				.trim() !== ''
+		);
+	} catch {
+		return false;
+	}
+}
+
+/**
  * Heuristic: does `body` look like a Husky-managed hook? Husky-installed
  * hooks reference `.husky/` or `husky.sh` in their preamble.
  *
@@ -354,15 +375,14 @@ async function runCli(argv) {
 	const force = opts.force === true;
 	const dryRun = opts.dryRun === true;
 	const progress = makeProgressHooks({ dryRun });
+	const promptOnConflict = !force && !isBelowTopLevel(process.cwd());
 
 	let results;
 	try {
 		results = await installHooks(process.cwd(), {
 			force,
 			dryRun,
-			// --force overrides any interactive prompt -- still useful when
-			// piping to a non-interactive shell.
-			onConflict: force ? undefined : makeConflictPrompt(),
+			onConflict: promptOnConflict ? makeConflictPrompt() : undefined,
 			onBeforeWrite: progress ? progress.onBeforeWrite : undefined,
 			onAfterWrite: progress ? progress.onAfterWrite : undefined,
 		});
