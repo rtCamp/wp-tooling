@@ -21,7 +21,7 @@ const { firstMissingAncestor } = require('./journal');
 /**
  * Whether a manifest value is a plain object rather than an array or scalar.
  *
- * @param {*} value Manifest value.
+ * @param {unknown} value Manifest value.
  * @return {boolean} Whether the value is an object record.
  */
 const isRecord = (value) =>
@@ -448,9 +448,10 @@ const withRollbackErrors = (err, errors) => {
  * undo entries until the outer transaction commits. Undo failures travel on the
  * thrown error as `rollbackErrors`, together with any the error already had.
  *
- * @param {Object}   api - FeatureApi.
- * @param {Function} fn  - Synchronous or asynchronous mutation function.
- * @return {Promise<*>} Callback result, or rejection after rollback.
+ * @template T
+ * @param {Object}             api - FeatureApi.
+ * @param {() => T|Promise<T>} fn  - Synchronous or asynchronous mutation function.
+ * @return {Promise<T>} Callback result, or rejection after rollback.
  */
 const runJournaled = async (api, fn) => {
 	const start = api._journal.length;
@@ -500,8 +501,8 @@ const runJournaled = async (api, fn) => {
  * api records is synchronous.
  *
  * @param {Object} api - FeatureApi.
- * @return {Function} Undo that replays the kept entries newest first, and throws
- *                    an AggregateError of every entry that failed.
+ * @return {() => void} Undo that replays the kept entries newest first, and throws
+ *                      an AggregateError of every entry that failed.
  */
 const retainJournal = (api) => {
 	api._transactionDepth = (api._transactionDepth || 0) + 1;

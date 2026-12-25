@@ -131,9 +131,9 @@ const createJournal = (root) => {
 		/**
 		 * Write a file, keeping its previous bytes (or its absence) for rollback.
 		 *
-		 * @param {string} file      Absolute path.
-		 * @param {*}      content   File body.
-		 * @param {*}      [options] fs.writeFileSync options.
+		 * @param {string}        file      Absolute path.
+		 * @param {string|Buffer} content   File body.
+		 * @param {string|Object} [options] fs.writeFileSync options.
 		 * @return {void}
 		 */
 		writeFile(file, content, options) {
@@ -214,7 +214,7 @@ const createJournal = (root) => {
 		/**
 		 * Record a custom synchronous undo step.
 		 *
-		 * @param {Function} undo Reverses a change made outside the journal.
+		 * @param {() => void} undo Reverses a change made outside the journal.
 		 * @return {void}
 		 */
 		record(undo) {

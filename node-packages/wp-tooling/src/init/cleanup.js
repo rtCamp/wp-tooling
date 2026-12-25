@@ -61,7 +61,7 @@ const runCleanup = (root, targets, ui, ops = directOps) => {
 /**
  * Check for a plain `{}` object.
  *
- * @param {*} value Value to check.
+ * @param {unknown} value Value to check.
  * @return {boolean} Whether value is a non-null, non-array object.
  */
 const isPlainObject = (value) =>
@@ -79,8 +79,8 @@ const isDirectory = (full) =>
 /**
  * Require a config list to be an array.
  *
- * @param {*}      value Configured value.
- * @param {string} label Config location, for error messages.
+ * @param {unknown} value Configured value.
+ * @param {string}  label Config location, for error messages.
  * @return {void}
  */
 const assertArray = (value, label) => {
@@ -103,20 +103,19 @@ const firstRepeat = (values) =>
 /**
  * Validate one configured path and resolve it inside the project root.
  *
- * @param {string} root  Project root.
- * @param {*}      value Configured path.
- * @param {string} label Config location, for error messages.
+ * @param {string}  root  Project root.
+ * @param {unknown} value Configured path.
+ * @param {string}  label Config location, for error messages.
  * @return {string} Absolute path below root.
  */
 const resolveEntryPath = (root, value, label) => {
+	let full;
 	try {
 		validateRelativePath(value);
-	} catch {
-		throw new Error(
-			`Expected ${label} to be a relative path without "..", received ${JSON.stringify(value)}`
-		);
+		full = resolveWithin(root, value);
+	} catch (err) {
+		throw new Error(`${label}: ${err.message}`);
 	}
-	const full = resolveWithin(root, value);
 	if (full === path.resolve(root)) {
 		throw new Error(
 			`Expected ${label} to be a path below the project root, received ${JSON.stringify(value)}`
@@ -154,7 +153,7 @@ const assertOutsideTargets = (targets, full, label, value) => {
  *
  * @param {string}   root    Project root.
  * @param {Object[]} targets Resolved cleanup targets.
- * @param {*}        entry   Configured `{ from, to }` pair.
+ * @param {unknown}  entry   Configured `{ from, to }` pair.
  * @param {number}   index   Position in `cleanup.replace`.
  * @return {Object} The move with relative and absolute paths.
  */
@@ -227,7 +226,7 @@ const assertIndependentMoves = (moves) => {
  * @param {string}   root    Project root.
  * @param {Object[]} targets Resolved cleanup targets.
  * @param {Object[]} moves   Resolved moves.
- * @param {*}        entry   Configured `{ file, keys }` entry.
+ * @param {unknown}  entry   Configured `{ file, keys }` entry.
  * @param {number}   index   Position in `cleanup.unset`.
  * @return {Object} The edit with relative and absolute paths.
  */

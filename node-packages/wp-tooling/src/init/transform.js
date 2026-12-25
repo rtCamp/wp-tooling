@@ -14,7 +14,7 @@ const { randomUUID } = require('crypto');
 const { createJournal, isTrash } = require('./journal');
 
 /**
- * Require a nonempty relative path without parent traversal.
+ * Require a nonempty relative path with "/" separators and no parent traversal.
  *
  * @param {string} value Configured path.
  * @return {void}
@@ -24,10 +24,11 @@ const validateRelativePath = (value) => {
 		'string' !== typeof value ||
 		!value ||
 		path.isAbsolute(value) ||
-		value.split(/[\\/]/).includes('..')
+		/\\|^[a-z]:/i.test(value) ||
+		value.split('/').includes('..')
 	) {
 		throw new Error(
-			`Expected a relative path without "..", received ${JSON.stringify(value)}`
+			`Expected a relative path with "/" separators and without "..", received ${JSON.stringify(value)}`
 		);
 	}
 };
@@ -281,8 +282,9 @@ const applyReplacements = (text, replacements) => {
  * and completed renames are journaled; this is not a process-crash recovery log.
  * Reverse order restores paths before earlier writes at those paths are undone.
  *
- * @param {Function} apply Callback receiving the journal (writeFile, renameFile).
- * @return {*} Callback result.
+ * @template T
+ * @param {(journal: Object) => T} apply Callback receiving the journal (writeFile, renameFile).
+ * @return {T} Callback result.
  */
 const withFileRollback = (apply) => {
 	const journal = createJournal();
@@ -305,9 +307,9 @@ const withFileRollback = (apply) => {
 /**
  * Replace token content across files in place.
  *
- * @param {string[]}                files        - Absolute file paths.
- * @param {Array<[string, string]>} replacements - Ordered [ from, to ] pairs.
- * @param {Function}                [writeFile]  Synchronous writer (journaled during identity edits).
+ * @param {string[]}                                               files        - Absolute file paths.
+ * @param {Array<[string, string]>}                                replacements - Ordered [ from, to ] pairs.
+ * @param {(file: string, data: string, encoding: string) => void} [writeFile]  Synchronous writer (journaled during identity edits).
  * @return {number} Count of files changed.
  */
 const replaceInFiles = (files, replacements, writeFile = fs.writeFileSync) => {
@@ -389,8 +391,8 @@ const planRenames = (files, replacements) => {
 /**
  * Execute a validated plan, staging sources so chains and swaps cannot overwrite.
  *
- * @param {Array}    renames    Validated source/destination pairs.
- * @param {Function} renameFile Journaled synchronous rename.
+ * @param {Array}                              renames    Validated source/destination pairs.
+ * @param {(from: string, to: string) => void} renameFile Journaled synchronous rename.
  * @return {number} Number of logical renames.
  */
 const executeRenames = (renames, renameFile) => {
@@ -435,11 +437,11 @@ const renameFiles = (files, replacements) => {
  *   - `css-header`  : a `Version:` line in a stylesheet header comment.
  *   - `php-header`  : a ` * Version:` line in a plugin header docblock.
  *
- * @param {string}                              root         - Project root.
- * @param {Array<{path: string, kind: string}>} versionFiles - Targets.
- * @param {string}                              version      - Version to apply.
- * @param {Object}                              ui           - `@rtcamp/wp-tooling/ui`.
- * @param {Function}                            [writeFile]  Synchronous writer (journaled during identity edits).
+ * @param {string}                                                 root         - Project root.
+ * @param {Array<{path: string, kind: string}>}                    versionFiles - Targets.
+ * @param {string}                                                 version      - Version to apply.
+ * @param {Object}                                                 ui           - `@rtcamp/wp-tooling/ui`.
+ * @param {(file: string, data: string, encoding: string) => void} [writeFile]  Synchronous writer (journaled during identity edits).
  * @return {void}
  */
 const applyVersion = (

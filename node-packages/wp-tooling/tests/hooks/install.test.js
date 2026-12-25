@@ -19,7 +19,7 @@ const PKG = require('../../package.json');
  * Create a fresh tmp dir, `git init` it, and return the absolute path.
  * The directory is registered for cleanup in `afterEach`.
  *
- * @param {Function} register Push the created dir onto the cleanup list.
+ * @param {(dir: string) => void} register Push the created dir onto the cleanup list.
  * @return {string} Absolute path to the new repository's working tree.
  */
 function tmpRepo(register) {
@@ -32,7 +32,7 @@ function tmpRepo(register) {
 /**
  * Create a fresh tmp dir without `git init`. Registered for cleanup.
  *
- * @param {Function} register Push the created dir onto the cleanup list.
+ * @param {(dir: string) => void} register Push the created dir onto the cleanup list.
  * @return {string} Absolute path to the empty directory.
  */
 function tmpDir(register) {
@@ -409,6 +409,49 @@ describe('install-hooks runCli', () => {
 		expect(stdoutChunks.join('')).toMatch(/\[dry-run]\s+would install/);
 		for (const name of TEMPLATES) {
 			expect(fs.existsSync(path.join(hooksDir, name))).toBe(false);
+		}
+	});
+
+	test('below the top of a git repo keeps existing hooks without asking', async () => {
+		const repo = tmpRepo(register);
+		const hook = path.join(resolveHooksDir(repo), 'pre-commit');
+		fs.writeFileSync(hook, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+		const pkg = path.join(repo, 'plugins', 'acme');
+		fs.mkdirSync(pkg, { recursive: true });
+		process.chdir(pkg);
+		Object.defineProperty(process.stdin, 'isTTY', {
+			value: true,
+			configurable: true,
+		});
+		const confirm = jest.fn(async () => true);
+		let runInTerminal;
+		jest.isolateModules(() => {
+			jest.doMock('../../src/ui', () => ({
+				...jest.requireActual('../../src/ui'),
+				confirm,
+			}));
+			({ runCli: runInTerminal } = require('../../src/hooks/install'));
+		});
+		jest.dontMock('../../src/ui');
+
+		const code = await runInTerminal([]);
+		expect(code).toBe(0);
+		expect(confirm).not.toHaveBeenCalled();
+		expect(fs.readFileSync(hook, 'utf8')).toBe('#!/bin/sh\nexit 0\n');
+	});
+
+	test('below the top of a git repo installs missing hooks', async () => {
+		const repo = tmpRepo(register);
+		const pkg = path.join(repo, 'plugins', 'acme');
+		fs.mkdirSync(pkg, { recursive: true });
+		process.chdir(pkg);
+
+		const code = await runCli([]);
+		expect(code).toBe(0);
+		for (const name of TEMPLATES) {
+			expect(fs.existsSync(path.join(resolveHooksDir(repo), name))).toBe(
+				true
+			);
 		}
 	});
 

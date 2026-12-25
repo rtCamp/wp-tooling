@@ -16,11 +16,11 @@ The Cleanup step moves each `replace` source over its destination, removes the `
 
 Cleanup runs once, on first setup. Manage mode and `--reinit` never run it, so a file the project later creates at a target path (its own `SECURITY.md`, a regenerated `languages/` folder) is never deleted. A starter needs no `.wp-scaffold.json` check in its config to get this. `steps.cleanup: false` skips the step.
 
-First setup runs in this order: identity changes, examples and features, cleanup, `composer dump-autoload`, then `.wp-scaffold.json`. Git initialization, hooks and the initial commit come after, so the initial commit already contains the cleaned-up project.
+First setup runs in this order: identity changes, examples and features, cleanup, Composer (`composer.lock` and the autoloader), then `.wp-scaffold.json`. The project's `lint:js:fix`, Git initialization, hooks and the initial commit come after, so the initial commit already contains the cleaned-up project.
 
 ## Validation and errors
 
-Setup validates the cleanup configuration before changing files. Invalid paths, malformed entries, duplicate sources or destinations, conflicting moves and JSON edits, and destinations or JSON edits inside a target stop setup. A destination beneath a move source or another destination is rejected, because the file would block the destination directory.
+Setup validates the cleanup configuration before changing files. Write paths with `/`, which works on every OS: a path with `\` or a drive letter is rejected. Invalid paths, malformed entries, duplicate sources or destinations, conflicting moves and JSON edits, and destinations or JSON edits inside a target stop setup. A destination beneath a move source or another destination is rejected, because the file would block the destination directory.
 
 Before the first cleanup write, every move is checked and every existing JSON file is read and parsed. Directory sources or destinations, invalid JSON and JSON values that are not objects stop setup.
 
@@ -28,7 +28,7 @@ A missing source or JSON file produces a warning and is skipped. Identical sourc
 
 ## If setup fails
 
-`.wp-scaffold.json` is the last file setup writes. Until it exists, every change setup makes to project files is recorded, and a failure undoes them in reverse order:
+`.wp-scaffold.json` is written after every step that can fail setup. Until it exists, every change setup makes to project files is recorded, and a failure undoes them in reverse order:
 
 - identity replacements, renames and version updates
 - example removal and marker stripping
@@ -42,7 +42,7 @@ Not undone:
 
 - **Composer's changes to an existing `vendor/`**, and anything Composer scripts or plugins do. Setup says so when it applies; the next successful setup runs `composer dump-autoload` again.
 - **Feature hooks that write files with `fs` directly** instead of the FeatureApi.
-- **The Git steps.** They run after `.wp-scaffold.json` is written; if one fails, finish Git setup by hand rather than running setup again.
+- **`lint:js:fix` and the Git steps.** A failed `lint:js:fix` only warns. The Git steps run after `.wp-scaffold.json` is written; if one fails, finish Git setup by hand rather than running setup again.
 
 If an undo step itself fails, rollback stops there: the older changes assume it worked, so undoing them could overwrite a file that did not go back. Setup says which change could not be undone, leaves the earlier ones in place, and keeps and names the `.wp-init-trash-*` folder, which holds the deleted and overwritten files. Restore the project from version control or a copy, then delete that folder before running setup again.
 
