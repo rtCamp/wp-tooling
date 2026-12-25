@@ -9,9 +9,9 @@
  *
  * Flow: confirm -> name (validated) -> review identity -> select capabilities
  * -> confirm changes -> apply identity/version/capabilities -> persist
- * `.wp-scaffold.json` -> composer dump-autoload -> cleanup (first setup also
- * applies `cleanup.replace` / `cleanup.unset`) -> optional git + hooks ->
- * initial commit.
+ * `.wp-scaffold.json` -> refresh composer.lock and the autoloader -> cleanup
+ * (first setup also applies `cleanup.replace` / `cleanup.unset`) ->
+ * lint:js:fix -> optional git + hooks -> initial commit.
  */
 
 'use strict';
@@ -226,26 +226,84 @@ const contextFromIdentity = (config, targetId, existing) => {
 };
 
 /**
- * Run `composer dump-autoload` when a composer.json is present.
+ * Refresh composer.lock's content hash, which the package rename changes, and
+ * regenerate the autoloader, when a composer.json is present.
  *
  * @param {string} root - Project root.
  * @return {void}
  */
-const composerDump = (root) => {
+const composerRefresh = (root) => {
 	if (!fs.existsSync(path.join(root, 'composer.json'))) {
 		return;
 	}
-	const spin = ui.spinner('Running composer dump-autoload...');
+	let lockFailed = false;
+	const spin = ui.spinner('Running Composer...');
 	spin.start();
 	try {
+		if (fs.existsSync(path.join(root, 'composer.lock'))) {
+			try {
+				execFileSync(
+					'composer',
+					[
+						'update',
+						'--lock',
+						'--no-install',
+						'--no-scripts',
+						'--no-audit',
+					],
+					{ cwd: root, stdio: 'pipe' }
+				);
+			} catch {
+				// Needs the network when Composer's cache is cold.
+				lockFailed = true;
+			}
+		}
 		execFileSync('composer', ['dump-autoload'], {
 			cwd: root,
 			stdio: 'pipe',
 		});
-		spin.succeed('Autoloader regenerated');
+		spin.succeed(
+			lockFailed
+				? 'Autoloader regenerated'
+				: 'Lock file and autoloader refreshed'
+		);
 	} catch (err) {
-		spin.fail('composer dump-autoload failed');
+		spin.fail('Composer failed');
 		throw err;
+	}
+	if (lockFailed) {
+		ui.warn(
+			'Could not refresh composer.lock. Run `composer update --lock --no-install --no-scripts` before you commit.'
+		);
+	}
+};
+
+/**
+ * Run the project's `lint:js:fix` script, when it has one. Renaming changes line
+ * lengths, so code the formatter wrapped for the starter's name can need
+ * rewrapping for the new one.
+ *
+ * @param {string} root - Project root.
+ * @return {void}
+ */
+const formatJs = (root) => {
+	const pkgPath = path.join(root, 'package.json');
+	if (
+		!fs.existsSync(pkgPath) ||
+		!JSON.parse(fs.readFileSync(pkgPath, 'utf8')).scripts?.['lint:js:fix']
+	) {
+		return;
+	}
+	const spin = ui.spinner('Running npm run lint:js:fix...');
+	spin.start();
+	try {
+		execFileSync('npm', ['run', 'lint:js:fix'], {
+			cwd: root,
+			stdio: 'pipe',
+		});
+		spin.succeed('JavaScript formatted');
+	} catch {
+		spin.fail('npm run lint:js:fix failed. Run it to see what it reports.');
 	}
 };
 
@@ -464,10 +522,10 @@ const setupSteps = (config, root, flags) => {
 			},
 		},
 		{
-			name: 'Regenerate autoloader',
+			name: 'Refresh Composer files',
 			skip: (c) => c.cancelled || !steps.composer,
 			async run() {
-				composerDump(root);
+				composerRefresh(root);
 			},
 		},
 		{
@@ -480,6 +538,13 @@ const setupSteps = (config, root, flags) => {
 					runSetupCleanup(root, config.cleanup, ui);
 				}
 				runCleanup(root, config.cleanup?.targets, ui);
+			},
+		},
+		{
+			name: 'Format JavaScript',
+			skip: (c) => c.cancelled,
+			async run() {
+				formatJs(root);
 			},
 		},
 		{
