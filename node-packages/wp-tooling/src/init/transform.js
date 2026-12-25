@@ -13,7 +13,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 
 /**
- * Require a nonempty relative path without parent traversal.
+ * Require a nonempty relative path with "/" separators and no parent traversal.
  *
  * @param {string} value Configured path.
  * @return {void}
@@ -23,10 +23,11 @@ const validateRelativePath = (value) => {
 		'string' !== typeof value ||
 		!value ||
 		path.isAbsolute(value) ||
-		value.split(/[\\/]/).includes('..')
+		/\\|^[a-z]:/i.test(value) ||
+		value.split('/').includes('..')
 	) {
 		throw new Error(
-			`Expected a relative path without "..", received ${JSON.stringify(value)}`
+			`Expected a relative path with "/" separators and without "..", received ${JSON.stringify(value)}`
 		);
 	}
 };

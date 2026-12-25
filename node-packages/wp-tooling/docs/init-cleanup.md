@@ -16,7 +16,7 @@ Cleanup runs after identity changes, feature setup, identity persistence and the
 
 ## Validation and errors
 
-Setup validates cleanup configuration before changing files. Invalid paths, malformed entries, duplicate sources or destinations, conflicting moves and JSON edits, and destinations or JSON edits inside deletion targets stop setup. Destinations beneath a move source or another destination are rejected because the file would block the destination directory.
+Setup validates cleanup configuration before changing files. Write paths with `/`, which works on every OS: a path with `\` or a drive letter is rejected. Invalid paths, malformed entries, duplicate sources or destinations, conflicting moves and JSON edits, and destinations or JSON edits inside deletion targets stop setup. Destinations beneath a move source or another destination are rejected because the file would block the destination directory.
 
 Before the first cleanup write, every move is checked and every existing JSON file is read and parsed. Directory sources or destinations, invalid JSON and JSON values that are not objects stop cleanup. These checks prevent cleanup writes for those errors; earlier setup steps may already have changed files.
 
@@ -26,7 +26,7 @@ A missing source or JSON file produces a warning and is skipped. Identical sourc
 
 Cleanup is not transactional. Permission errors, locked files, cross-filesystem renames or other filesystem failures can interrupt it after earlier moves, JSON writes or deletions have completed. An overwritten destination is not backed up, and a failed JSON write may leave that file truncated. There is no automatic cleanup rollback, resume command or durable recovery journal, including after a process crash. Identity changes have their own rollback protection; it does not extend across the whole setup or cleanup flow.
 
-`.wp-scaffold.json` is saved before cleanup and does not record cleanup completion. After a cleanup failure, a normal rerun enters manage mode, and `--reinit` skips the first-setup moves and key removals. Neither resumes pending cleanup. Running `--clean` cannot finish those operations and may delete a pending move's source when it is inside a cleanup target.
+`.wp-scaffold.json` is saved before cleanup and does not record cleanup completion. After a cleanup failure, a normal rerun enters manage mode, and `--reinit` skips the first-setup moves and key removals. Neither resumes pending cleanup. `--reinit` and `--clean` still delete `cleanup.targets`, including a pending move's source when it is inside one.
 
 Keep a complete starter backup before setup. If setup fails after application begins:
 

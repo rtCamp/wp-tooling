@@ -215,7 +215,7 @@ describe('runSetupCleanup', () => {
 				)
 			).toThrow(
 				sourceExists
-					? /ENOTDIR/
+					? /cleanup\.replace\[\d\]\.to: ENOTDIR/
 					: /not to sit under a cleanup.replace source/
 			);
 			expect(snapshot(root)).toEqual(before);
@@ -361,6 +361,8 @@ describe('resolveSetupCleanup', () => {
 		[{ replace: [null] }, /cleanup\.replace\[0\] to be an object/],
 		[{ replace: [pair('../x.md', 'README.md')] }, /replace\[0\]\.from/],
 		[{ replace: [pair('a.md', '/abs.md')] }, /replace\[0\]\.to/],
+		[{ replace: [pair('docs\\a.md', 'a.md')] }, /replace\[0\]\.from/],
+		[{ replace: [pair('a.md', 'C:/docs/a.md')] }, /replace\[0\]\.to/],
 		[{ replace: [pair('a.md', '.')] }, /below the project root/],
 		[
 			{ replace: [pair('a.md', 'README.md'), pair('b.md', 'README.md')] },
@@ -395,6 +397,7 @@ describe('resolveSetupCleanup', () => {
 			/unset\[0\]\.keys to be a nonempty array of unique/,
 		],
 		[{ unset: [keys('../package.json', ['a'])] }, /unset\[0\]\.file/],
+		[{ unset: [keys('config\\a.json', ['a'])] }, /unset\[0\]\.file/],
 		[
 			{
 				unset: [

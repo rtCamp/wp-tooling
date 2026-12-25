@@ -25,8 +25,16 @@ test('feature flags reject unknown keys and incompatible selections', () => {
 	).not.toThrow();
 });
 
-test.each(['.', '..', '../outside', '/absolute'])(
-	'rejects destructive or escaping configured path %s',
+test.each([
+	'.',
+	'..',
+	'../outside',
+	'/absolute',
+	'docs\\internal',
+	'C:/docs',
+	'c:docs',
+])(
+	'rejects destructive, escaping or non-portable configured path %s',
 	(target) => {
 		const root = makeRoot();
 		try {

@@ -107,14 +107,13 @@ const firstRepeat = (values) =>
  * @return {string} Absolute path below root.
  */
 const resolveEntryPath = (root, value, label) => {
+	let full;
 	try {
 		validateRelativePath(value);
-	} catch {
-		throw new Error(
-			`Expected ${label} to be a relative path without "..", received ${JSON.stringify(value)}`
-		);
+		full = resolveWithin(root, value);
+	} catch (err) {
+		throw new Error(`${label}: ${err.message}`);
 	}
-	const full = resolveWithin(root, value);
 	if (full === path.resolve(root)) {
 		throw new Error(
 			`Expected ${label} to be a path below the project root, received ${JSON.stringify(value)}`
