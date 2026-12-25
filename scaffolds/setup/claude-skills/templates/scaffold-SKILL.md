@@ -172,7 +172,7 @@ Frameworks per kind:
 | Kind | Framework |
 |---|---|
 | `wp/cpt`, `wp/taxonomy`, `wp/cron`, `wp/cli`, `wp/rest`, `wp/shortcode`, `wp/admin-page`, `wp/settings-page`, `wp/user-role`, `wp/registrable`, `wp-api/speculation`, `wp-api/block-bindings`, `wp-api/script-module` | PHPUnit |
-| `wp/block-dynamic` | Jest (edit.js) + PHPUnit (render method) |
+| `wp/block-dynamic` | Jest (edit.jsx) + PHPUnit (render method) |
 | `wp/block-interactive` | PHPUnit (registrar). The `view.js` store is not unit-tested: `@wordpress/interactivity` ships ESM only, which the `@wordpress/jest-preset-default` CJS setup cannot resolve. |
 | `ci/*` | actionlint + yaml-parse |
 | `utility/*` | none - no files written, so no stub to expand. Cover the calling code instead. |
@@ -225,6 +225,7 @@ Escalation report format: **what you tried, what you observed, what's blocking, 
 | `ENOSCAFFOLD` | Surface `available` list, suggest closest, ask. |
 | `EMISSINGINPUT` | Read `missingDetails`, run §2 discovery, retry with resolved values. |
 | `EBADSCAFFOLD` | Invalid manifest. Surface verbatim, do not retry. For an `origin: "remote"` scaffold this means the fetched manifest at its pinned ref is broken — surface it; do not try to repair another repo's scaffold. |
+| `EEXISTS` | Nothing was written. Ask for another slug, or whether to edit the existing files. Do not delete them. |
 | `EWRITEFAIL` | Surface path + errno. Do not retry. |
 | `ERENDERFAIL` | Scaffold author bug. Surface. |
 | `EFETCHFAIL` | Network/HTTP failure fetching an `origin: "remote"` scaffold's manifest or a template. Surface `url` + `statusCode`. If the payload sets `rateLimited`, tell the developer to set `WP_TOOLING_GITHUB_TOKEN` and stop. A timeout is transient — one retry is reasonable; a 404 means the source pin (`sources.json` repo/ref/path) or the owning repo's index is wrong — surface, do not retry. Never hand-write the artifact to work around a failed fetch (the engine owns it). |
