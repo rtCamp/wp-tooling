@@ -8,6 +8,7 @@
  *   - wiring targetFile paths are normalised (no `..` segments), and a
  *     target that still escapes the project is dropped with a warning
  *   - lint/i18n binds a supplied or discovered text domain, never a guessed one
+ *   - lint/phpstan analyses only the paths it is given, never guessed ones
  *   - wp-api/speculation renders into the registrable layout, reuses the
  *     registrable wiring anchor, follows a non-`includes/` PSR-4 root, and
  *     rejects an out-of-enum mode/eagerness
@@ -764,6 +765,65 @@ describe('lint/i18n ruleset', () => {
 		).rejects.toMatchObject({
 			code: 'EMISSINGINPUT',
 			missing: ['text_domain'],
+		});
+	});
+});
+
+describe('lint/phpstan paths', () => {
+	it('analyses exactly the supplied paths', async () => {
+		const target = makeTmpDir();
+		await registry.execute(
+			'lint/phpstan',
+			{ paths: 'inc/, src/, acme-blog.php' },
+			{ cwd: target }
+		);
+		const neon = fs.readFileSync(
+			path.join(target, 'phpstan.neon.dist'),
+			'utf8'
+		);
+		expect(neon).toContain(
+			"    paths: ['inc/', 'src/', 'acme-blog.php']\n"
+		);
+	});
+
+	it('refuses paths that hold only commas', async () => {
+		await expect(
+			registry.execute(
+				'lint/phpstan',
+				{ paths: ' , ' },
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['paths'],
+		});
+	});
+
+	it('requires paths rather than guessing them', async () => {
+		await expect(
+			registry.execute(
+				'lint/phpstan',
+				{},
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['paths'],
+		});
+	});
+});
+
+describe('setup/pa11y base_url', () => {
+	it.each([' ', '\t', '\n'])('refuses a blank URL (%j)', async (blank) => {
+		await expect(
+			registry.execute(
+				'setup/pa11y',
+				{ base_url: blank },
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['base_url'],
 		});
 	});
 });

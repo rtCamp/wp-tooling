@@ -57,6 +57,7 @@ const ALLOWED_INPUT_TRANSFORMS = [
 	'php-escape',
 	'js-string',
 	'php-project-root',
+	'neon-list',
 	'shell-escape',
 ];
 
