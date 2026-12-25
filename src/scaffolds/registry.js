@@ -1158,9 +1158,14 @@ function valueForInput(decl, supplied, resolved, discovery, pass) {
 	return decl.default; // may be undefined
 }
 
+function isBlank(value) {
+	return String(value).trim() === '';
+}
+
 // Two-pass resolution of declared inputs, WITHOUT the required-input check:
 // (1) literal / file-discovered / default values, (2) inputs derived from
-// earlier inputs via `discover_from: input:<other>`. Returns whatever resolved
+// earlier inputs via `discover_from: input:<other>`. A blank required input
+// stays unresolved. Returns whatever resolved
 // (partial maps are fine for callers like disable() that only need paths).
 function resolveDeclared(declared, supplied, discovery) {
 	const resolved = {};
@@ -1179,7 +1184,13 @@ function resolveDeclared(declared, supplied, discovery) {
 			if (value === undefined) {
 				continue;
 			}
-			resolved[decl.key] = applyTransform(value, decl.transform);
+			const transformed = applyTransform(value, decl.transform);
+			// Checked on both sides: `json-escape` turns a tab into the text
+			// `\t`, and `neon-list` turns `,` into nothing.
+			if (decl.required && (isBlank(value) || isBlank(transformed))) {
+				continue;
+			}
+			resolved[decl.key] = transformed;
 		}
 	}
 	return resolved;
@@ -1194,8 +1205,8 @@ function resolveDeclared(declared, supplied, discovery) {
  * discovery.
  *
  * Throws EMISSINGINPUT (with `missingDetails`) when required inputs are
- * not supplied (after `default` is applied), then EINVALIDINPUT (with
- * `invalid`) when a resolved value falls outside its declared `enum`.
+ * not supplied or blank (after `default` is applied), then EINVALIDINPUT
+ * (with `invalid`) when a resolved value falls outside its declared `enum`.
  *
  * @param {Object}                scaffold  - The scaffold record being executed.
  * @param {Object<string,string>} supplied  - Caller-supplied input values.
