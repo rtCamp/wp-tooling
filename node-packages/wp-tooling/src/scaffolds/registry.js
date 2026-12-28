@@ -46,7 +46,7 @@ const {
 	indexEntryToRecord,
 } = require('./sources');
 const { normalisePhp } = require('./php-imports');
-const { frameworkPrefix, prefixFramework } = require('./framework-prefix');
+const { frameworkNamespace, rewriteFramework } = require('./framework-prefix');
 
 /**
  * Render every value in a scripts map (npm or composer) through Mustache.
@@ -309,11 +309,11 @@ class ScaffoldRegistry {
 		const resolved = resolveInputs(scaffold, inputs, discovery);
 
 		// Rendered PHP names the framework as the project autoloads it.
-		const prefix = frameworkPrefix(discovery['composer.json']);
+		const framework = frameworkNamespace(cwd, discovery['composer.json']);
 		const renderPhp = (tpl, destRel) =>
 			normalisePhp(
 				destRel.toLowerCase().endsWith('.php')
-					? prefixFramework(render(tpl, resolved), prefix)
+					? rewriteFramework(render(tpl, resolved), framework)
 					: render(tpl, resolved),
 				destRel
 			);
@@ -492,9 +492,9 @@ class ScaffoldRegistry {
 				targetFile,
 				anchor: w.anchor,
 				snippet: targetFile.toLowerCase().endsWith('.php')
-					? prefixFramework(
+					? rewriteFramework(
 							render(w.snippet_template, resolved),
-							prefix
+							framework
 						)
 					: render(w.snippet_template, resolved),
 				description: w.description || '',
