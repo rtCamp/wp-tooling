@@ -8,6 +8,7 @@
  *   - wiring targetFile paths are normalised (no `..` segments), and a
  *     target that still escapes the project is dropped with a warning
  *   - lint/i18n binds a supplied or discovered text domain, never a guessed one
+ *   - lint/phpstan analyses only the paths it is given, never guessed ones
  *   - wp-api/speculation renders into the registrable layout, reuses the
  *     registrable wiring anchor, follows a non-`includes/` PSR-4 root, and
  *     rejects an out-of-enum mode/eagerness
@@ -21,13 +22,17 @@
  *     project, and wire the Composer repository rtcamp/wp-phpcs installs from;
  *     lint/phpcs/vip wires only the Composer plugin permission
  *   - setup/phpunit names the bootstrap's `@package` after the test namespace
+ *   - setup/vitest points its test globs, coverage and jsdom setup file at the
+ *     source and test directories, which it writes as escaped string literals
  */
 
 'use strict';
 
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 
 const { ScaffoldRegistry } = require('../../src/scaffolds/registry');
 
@@ -102,7 +107,7 @@ describe('quoted display text', () => {
 				JSON.parse(fs.readFileSync(path.join(cwd, json), 'utf8')).title
 			).toBe(title);
 			const edit = result.engine.wrote.find((name) =>
-				name.endsWith('edit.js')
+				name.endsWith('edit.jsx')
 			);
 			expect(fs.readFileSync(path.join(cwd, edit), 'utf8')).toContain(
 				"Editor\\'s"
@@ -164,13 +169,25 @@ describe('wiring targetFile normalisation', () => {
 			{ dryRun: true, cwd: makeTmpDir() }
 		);
 		const target = result.ai.wiring[0].targetFile;
-		expect(target).toBe('includes/Modules/Cli.php');
+		expect(target).toBe('includes/Modules/CLI.php');
+		expect(target).not.toContain('..');
+	});
+
+	it('emits a `..`-free targetFile for wp/module', async () => {
+		const r = registry;
+		const result = await r.execute(
+			'wp/module',
+			{ name: 'Probe', kind: 'probe' },
+			{ dryRun: true, cwd: makeTmpDir() }
+		);
+		const target = result.ai.wiring[0].targetFile;
+		expect(target).toBe('includes/Main.php');
 		expect(target).not.toContain('..');
 	});
 
 	it('drops a wiring target that normalises outside the project', async () => {
 		const r = registry;
-		// `wp/cli` wires into `{{base_path}}/../Modules/Cli.php`. A single
+		// `wp/cli` wires into `{{base_path}}/../Modules/CLI.php`. A single
 		// path segment leaves nothing for the `..` to consume, so the target
 		// would escape the project the AI was pointed at.
 		const result = await r.execute(
@@ -180,7 +197,7 @@ describe('wiring targetFile normalisation', () => {
 		);
 		expect(result.ai.wiring).toEqual([]);
 		expect(result.warnings).toEqual([
-			'wiring target resolves outside the project, skipped: ../Modules/Cli.php',
+			'wiring target resolves outside the project, skipped: ../Modules/CLI.php',
 		]);
 	});
 
@@ -312,7 +329,7 @@ describe('wp/block-interactive', () => {
 			'inc/Blocks/FaqAccordion.php',
 			'src/blocks/faq-accordion/block.json',
 			'src/blocks/faq-accordion/index.js',
-			'src/blocks/faq-accordion/edit.js',
+			'src/blocks/faq-accordion/edit.jsx',
 			'src/blocks/faq-accordion/render.php',
 			'src/blocks/faq-accordion/view.js',
 		]);
@@ -323,6 +340,70 @@ describe('wp/block-interactive', () => {
 		expect(wiring.anchor).toBe('// scaffold:wp/block-dynamic:classes');
 		expect(wiring.snippet).toBe(
 			'\\Acme\\Blog\\Blocks\\FaqAccordion::class,'
+		);
+	});
+});
+
+describe.each(['wp/block-dynamic', 'wp/block-interactive'])('%s', (id) => {
+	const inputs = { slug: 'quote', title: 'Quote' };
+	const listFiles = (dir) => fs.readdirSync(dir, { recursive: true }).sort();
+
+	it('fails on a rerun and writes nothing', async () => {
+		const cwd = makeTmpDir();
+		await registry.execute(id, inputs, { cwd });
+		const before = listFiles(cwd);
+		await expect(
+			registry.execute(id, inputs, { cwd })
+		).rejects.toMatchObject({ code: 'EEXISTS', path: 'src/blocks/quote' });
+		expect(listFiles(cwd)).toEqual(before);
+	});
+
+	it('leaves a block with a customised edit.js untouched', async () => {
+		const cwd = makeTmpDir();
+		fs.mkdirSync(path.join(cwd, 'src/blocks/quote'), { recursive: true });
+		fs.writeFileSync(path.join(cwd, 'src/blocks/quote/edit.js'), 'custom');
+		await expect(
+			registry.execute(id, inputs, { cwd })
+		).rejects.toMatchObject({ code: 'EEXISTS' });
+		expect(listFiles(cwd)).toEqual([
+			'src',
+			'src/blocks',
+			'src/blocks/quote',
+			'src/blocks/quote/edit.js',
+		]);
+	});
+
+	it('fails on a dangling symlink at the block directory', async () => {
+		const cwd = makeTmpDir();
+		fs.mkdirSync(path.join(cwd, 'src/blocks'), { recursive: true });
+		fs.symlinkSync('missing', path.join(cwd, 'src/blocks/quote'));
+		await expect(
+			registry.execute(id, inputs, { cwd })
+		).rejects.toMatchObject({ code: 'EEXISTS' });
+		expect(listFiles(cwd)).toEqual([
+			'src',
+			'src/blocks',
+			'src/blocks/quote',
+		]);
+	});
+
+	it('suggests every package its templates import', async () => {
+		const templates = path.join(DEFAULTS_DIR, id, 'templates');
+		const imported = new Set();
+		for (const file of fs.readdirSync(templates)) {
+			const body = fs.readFileSync(path.join(templates, file), 'utf8');
+			for (const [, pkg] of body.matchAll(
+				/from '(@wordpress\/[^']+)'/g
+			)) {
+				imported.add(pkg);
+			}
+		}
+		const result = await registry.execute(id, inputs, {
+			cwd: makeTmpDir(),
+			dryRun: true,
+		});
+		expect(Object.keys(result.developer.install.npmDev).sort()).toEqual(
+			[...imported].sort()
 		);
 	});
 });
@@ -752,6 +833,65 @@ describe('lint/i18n ruleset', () => {
 	});
 });
 
+describe('lint/phpstan paths', () => {
+	it('analyses exactly the supplied paths', async () => {
+		const target = makeTmpDir();
+		await registry.execute(
+			'lint/phpstan',
+			{ paths: 'inc/, src/, acme-blog.php' },
+			{ cwd: target }
+		);
+		const neon = fs.readFileSync(
+			path.join(target, 'phpstan.neon.dist'),
+			'utf8'
+		);
+		expect(neon).toContain(
+			"    paths: ['inc/', 'src/', 'acme-blog.php']\n"
+		);
+	});
+
+	it('refuses paths that hold only commas', async () => {
+		await expect(
+			registry.execute(
+				'lint/phpstan',
+				{ paths: ' , ' },
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['paths'],
+		});
+	});
+
+	it('requires paths rather than guessing them', async () => {
+		await expect(
+			registry.execute(
+				'lint/phpstan',
+				{},
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['paths'],
+		});
+	});
+});
+
+describe('setup/pa11y base_url', () => {
+	it.each([' ', '\t', '\n'])('refuses a blank URL (%j)', async (blank) => {
+		await expect(
+			registry.execute(
+				'setup/pa11y',
+				{ base_url: blank },
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EMISSINGINPUT',
+			missing: ['base_url'],
+		});
+	});
+});
+
 describe('setup/claude-skills accessibility distribution', () => {
 	it.each([
 		['default directory', {}, '.claude/skills'],
@@ -1016,5 +1156,83 @@ describe('setup/phpunit', () => {
 		expect(
 			fs.readFileSync(path.join(target, 'tests/bootstrap.php'), 'utf8')
 		).toContain(' * @package Acme\\Blog\\Tests\n');
+	});
+});
+
+describe('setup/vitest', () => {
+	it('points tests, coverage and the jsdom setup at the given directories', async () => {
+		const target = makeTmpDir();
+		const result = await registry.execute(
+			'setup/vitest',
+			{ source_dir: 'assets/src', tests_dir: 'assets/tests' },
+			{ cwd: target }
+		);
+
+		expect(result.engine.wrote).toEqual([
+			'vitest.config.mjs',
+			'assets/tests/setup-jsdom.js',
+		]);
+		const configPath = path.join(target, 'vitest.config.mjs');
+		const config = fs.readFileSync(configPath, 'utf8');
+		expect(config).toContain("const SOURCE_DIR = 'assets/src';\n");
+		expect(config).toContain("const TESTS_DIR = 'assets/tests';\n");
+		expect(config).toContain(
+			'const DIRS = `{${ SOURCE_DIR },${ TESTS_DIR }}`;'
+		);
+		expect(config).toContain('`${ DIRS }/**/__tests__/**/*.${ EXT }`,');
+		expect(config).toContain(
+			'const DOM_TESTS = `${ DIRS }/**/*.jsdom.test.${ EXT }`;'
+		);
+		expect(config).toContain(
+			'include: [ `${ SOURCE_DIR }/**/*.${ EXT }` ],'
+		);
+		expect(config).toContain(
+			'setupFiles: [ `./${ TESTS_DIR }/setup-jsdom.js` ],'
+		);
+		expect(() =>
+			execFileSync(process.execPath, ['--check', configPath])
+		).not.toThrow();
+	});
+
+	it('inlines WordPress packages but not the dependencies nested in them', async () => {
+		const target = makeTmpDir();
+		await registry.execute('setup/vitest', {}, { cwd: target });
+
+		const config = fs.readFileSync(
+			path.join(target, 'vitest.config.mjs'),
+			'utf8'
+		);
+		const inline = new RegExp(config.match(/inline: \[ \/(.+)\/ \]/)[1]);
+		const blocks = 'node_modules/@wordpress/blocks';
+		expect(inline.test(`${blocks}/src/index.js`)).toBe(true);
+		expect(
+			inline.test(`${blocks}/node_modules/@wordpress/data/src/index.js`)
+		).toBe(true);
+		expect(inline.test(`${blocks}/node_modules/uuid/wrapper.mjs`)).toBe(
+			false
+		);
+	});
+
+	it('writes a directory with a quote in it as a valid string', async () => {
+		const target = makeTmpDir();
+		const result = await registry.execute(
+			'setup/vitest',
+			{ tests_dir: "tests/editor's" },
+			{ cwd: target }
+		);
+
+		expect(result.engine.wrote).toContain("tests/editor's/setup-jsdom.js");
+		const configPath = path.join(target, 'vitest.config.mjs');
+		expect(() =>
+			execFileSync(process.execPath, ['--check', configPath])
+		).not.toThrow();
+
+		const config = fs.readFileSync(configPath, 'utf8');
+		const declarations = config.match(/^const (SOURCE|TESTS)_DIR = .*$/gm);
+		expect(
+			vm.runInNewContext(
+				`${declarations.join('\n')}\nSOURCE_DIR + '|' + TESTS_DIR`
+			)
+		).toBe("src|tests/editor's");
 	});
 });

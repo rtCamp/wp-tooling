@@ -84,7 +84,7 @@ grep -A 8 '"autoload"' composer.json 2>/dev/null
 
 ```bash
 ls .editorconfig phpcs.xml.dist phpstan.neon.dist eslint.config.js .stylelintrc.js \
-   phpunit.xml.dist jest.config.js .pa11yci.json 2>/dev/null
+   phpunit.xml.dist {jest,vitest}.config.{js,cjs,mjs,ts,cts,mts,json} .pa11yci.json 2>/dev/null
 ```
 
 **Existing namespace (if PSR-4 missing):**
@@ -112,7 +112,7 @@ Construct the plan in two phases: **project setup** and **feature scaffolds**.
 | JS present | `lint/eslint` | `eslint.config.js` exists |
 | CSS or SCSS present | `lint/stylelint` | `.stylelintrc.js` exists |
 | Developer wants PHP tests | `setup/phpunit` | `phpunit.xml.dist` exists |
-| Developer wants JS tests | `setup/jest` | `jest.config.js` exists |
+| Developer wants JS tests | `setup/vitest` | `vitest.config.*` or a Jest config exists |
 | Developer wants a11y tests | `setup/pa11y` | `.pa11yci.json` exists |
 
 #### Phase B: Feature scaffolds
@@ -192,11 +192,13 @@ For lint and test setup scaffolds:
 
 ```bash
 npx wp-tooling add lint/phpcs/vip --non-interactive --json --cwd .
-npx wp-tooling add lint/phpstan    --non-interactive --json --cwd .
+npx wp-tooling add lint/phpstan    --non-interactive --json --cwd . --paths='includes/, my-plugin.php'
 npx wp-tooling add lint/eslint     --non-interactive --json --cwd .
 npx wp-tooling add setup/phpunit   --non-interactive --json --cwd . --source-dir=includes
 npx wp-tooling add setup/pa11y     --non-interactive --json --cwd . --base-url=http://localhost:8888
 ```
+
+For `lint/phpstan`, list every directory and root file that holds the project's own PHP in `--paths`. To change the paths later, edit `phpstan.neon.dist`, because a rerun skips the existing file and ignores a new `--paths`.
 
 Process each result before running the next:
 
@@ -352,7 +354,8 @@ Deduplicate packages. Sort alphabetically within each block. Pinned packages use
 | Scaffold ID | What it installs | When to apply |
 |---|---|---|
 | `setup/phpunit` | `phpunit.xml.dist`, `tests/bootstrap.php`, PHPUnit + polyfills + Brain Monkey | PHP plugin or theme with tests |
-| `setup/jest` | `jest.config.js`, `@wordpress/jest-preset-default` | JS blocks or scripts with unit tests |
+| `setup/vitest` | `vitest.config.mjs`, a jsdom setup file, Vitest + jsdom + React Testing Library | JS blocks or scripts with unit tests |
+| `setup/jest` | `jest.config.js`, `@wordpress/jest-preset-default` | Deprecated: use `setup/vitest` |
 | `setup/pa11y` | `.pa11yci.json`, `pa11y-ci` | Any project needing WCAG2AA accessibility coverage |
 
 ## Rules: never assume, always ask

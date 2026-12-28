@@ -31,7 +31,7 @@ Phase A — Project setup:
   1. setup/editorconfig       → .editorconfig
   2. setup/psr4               → composer.json wiring (Acme\InventoryManager → includes/)
   3. lint/phpcs/full          → phpcs.xml.dist (rtCampWP) + composer.json wiring
-  4. lint/phpstan             → phpstan.neon.dist (level 5)
+  4. lint/phpstan             → phpstan.neon.dist
   5. lint/eslint              → eslint.config.js
   6. setup/phpunit            → phpunit.xml.dist, tests/bootstrap.php
 
@@ -52,7 +52,7 @@ Confirm?
 npx wp-tooling add setup/editorconfig --non-interactive --json --cwd .
 npx wp-tooling add setup/psr4         --non-interactive --json --cwd . --namespace='Acme\InventoryManager' --base_path=includes
 npx wp-tooling add lint/phpcs/full    --non-interactive --json --cwd .
-npx wp-tooling add lint/phpstan       --non-interactive --json --cwd .
+npx wp-tooling add lint/phpstan       --non-interactive --json --cwd . --paths='includes/, acme-inventory-manager.php'
 npx wp-tooling add lint/eslint        --non-interactive --json --cwd .
 npx wp-tooling add setup/phpunit      --non-interactive --json --cwd . --source_dir=includes
 npx wp-tooling add wp/cpt             --non-interactive --json --cwd . --slug=product --singular=Product --plural=Products --namespace='Acme\InventoryManager' --base_path=includes
@@ -229,7 +229,7 @@ No outstanding developer actions.
 ```
 Files written:
   src/blocks/testimonial-grid/block.json
-  src/blocks/testimonial-grid/edit.js
+  src/blocks/testimonial-grid/edit.jsx
   src/blocks/testimonial-grid/render.php
   src/blocks/testimonial-grid/style.scss
 
@@ -241,7 +241,7 @@ Apply? [yes / different location / skip]
 
 **Developer:** yes.
 
-**AI enters the TDD loop (Jest for edit.js, PHPUnit for render.php):**
+**AI enters the TDD loop (Jest for edit.jsx, PHPUnit for render.php):**
 
 > The scaffold dropped two stubs. I'll expand both before implementing:
 >
@@ -294,7 +294,7 @@ composer lint:php       # 0 errors
 **Report:**
 
 ```
-Added src/blocks/testimonial-grid/ (block.json, edit.js, render.php, style.scss).
+Added src/blocks/testimonial-grid/ (block.json, edit.jsx, render.php, style.scss).
 Wired into includes/Blocks/Registry.php.
 Jest: 5 tests passing (src/blocks/testimonial-grid/edit.test.js).
 PHPUnit: 5 tests passing (tests/Blocks/TestimonialGridRenderTest.php).
@@ -461,7 +461,7 @@ Phase A — Project setup:
 Phase B — Feature scaffolds:
   wp/cli (--name=optimize-images, --singleton=false)
 
-Skipped: lint/eslint, lint/stylelint, setup/jest, setup/pa11y (no JS/CSS, no a11y tests asked).
+Skipped: lint/eslint, lint/stylelint, setup/vitest, setup/pa11y (no JS/CSS, no a11y tests asked).
 ```
 
 **Final state after run:**
