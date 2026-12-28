@@ -46,6 +46,7 @@ const {
 	indexEntryToRecord,
 } = require('./sources');
 const { normalisePhp } = require('./php-imports');
+const { frameworkPrefix, prefixFramework } = require('./framework-prefix');
 
 /**
  * Render every value in a scripts map (npm or composer) through Mustache.
@@ -307,6 +308,16 @@ class ScaffoldRegistry {
 		const discovery = await loadDiscovery(cwd);
 		const resolved = resolveInputs(scaffold, inputs, discovery);
 
+		// Rendered PHP names the framework as the project autoloads it.
+		const prefix = frameworkPrefix(discovery['composer.json']);
+		const renderPhp = (tpl, destRel) =>
+			normalisePhp(
+				destRel.toLowerCase().endsWith('.php')
+					? prefixFramework(render(tpl, resolved), prefix)
+					: render(tpl, resolved),
+				destRel
+			);
+
 		// Rerunning over existing output would add files beside the
 		// developer's own, such as a block's edit.jsx next to its edit.js.
 		for (const p of scaffold.fail_if_exists || []) {
@@ -416,10 +427,7 @@ class ScaffoldRegistry {
 				const tpl = await loadTemplate(file.src);
 				// `raw` files ship verbatim by contract, so they are never
 				// normalised — only rendered output is ours to reformat.
-				const out =
-					file.raw === true
-						? tpl
-						: normalisePhp(render(tpl, resolved), destRel);
+				const out = file.raw === true ? tpl : renderPhp(tpl, destRel);
 				await fs.mkdir(path.dirname(destAbs), { recursive: true });
 				await fs.writeFile(destAbs, out, 'utf8').catch((err) => {
 					throw new ScaffoldError(
@@ -483,7 +491,12 @@ class ScaffoldRegistry {
 			aiWiring.push({
 				targetFile,
 				anchor: w.anchor,
-				snippet: render(w.snippet_template, resolved),
+				snippet: targetFile.toLowerCase().endsWith('.php')
+					? prefixFramework(
+							render(w.snippet_template, resolved),
+							prefix
+						)
+					: render(w.snippet_template, resolved),
 				description: w.description || '',
 			});
 		}
@@ -506,7 +519,7 @@ class ScaffoldRegistry {
 					);
 				} else if (!dryRun) {
 					const tpl = await loadTemplate(t.src);
-					const out = normalisePhp(render(tpl, resolved), destRel);
+					const out = renderPhp(tpl, destRel);
 					await fs.mkdir(path.dirname(destAbs), { recursive: true });
 					await fs.writeFile(destAbs, out, 'utf8').catch((err) => {
 						throw new ScaffoldError(
