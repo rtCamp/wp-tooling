@@ -128,6 +128,10 @@ describe('frameworkNamespace', () => {
 			'excluded from copying',
 			{ exclude_from_copy: { packages: ['rtcamp/wp-primitives'] } },
 		],
+		[
+			'in an excluded namespace',
+			{ exclude_from_prefix: { namespaces: ['rtCamp\\'] } },
+		],
 	])(
 		'keeps the original namespace when wp-primitives is %s',
 		(label, cfg) => {
@@ -160,6 +164,15 @@ describe('frameworkNamespace', () => {
 			namespace: 'Acme\\Primitives',
 		});
 		expect(frameworkNamespace(cwd, EXPLICIT)).toBe('Acme\\Primitives');
+	});
+
+	it('trusts an unprefixed copy outside vendor', () => {
+		const composer = { ...BASE, extra: { strauss: {} } };
+		const cwd = project(composer, {
+			dir: 'vendor-prefixed',
+			namespace: UNPREFIXED,
+		});
+		expect(frameworkNamespace(cwd, composer)).toBe(UNPREFIXED);
 	});
 
 	it('falls back to the config while the installed copy is still unprefixed', () => {

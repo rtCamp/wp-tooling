@@ -21,9 +21,8 @@ const REFERENCE_RE = /(?<![\w\\])(\\?)rtCamp\\WPPrimitives\\/g;
 /**
  * The namespace this project autoloads rtcamp/wp-primitives under.
  *
- * Read from the installed copy when there is one, which covers every Strauss
- * option. Before `composer install`, inferred from the Strauss config the way
- * Strauss does it.
+ * Read from the installed copy when there is one. Before `composer install`,
+ * inferred from the Strauss config the way Strauss does it.
  *
  * @param {string}      cwd      - Project root.
  * @param {Object|null} composer - Parsed composer.json, or null.
@@ -34,8 +33,10 @@ function frameworkNamespace(cwd, composer) {
 		return NAMESPACE;
 	}
 
-	const installed = installedNamespace(path.join(cwd, targetDir(composer)));
-	if (installed && installed !== NAMESPACE) {
+	const dir = targetDir(composer);
+	const installed = installedNamespace(path.join(cwd, dir, PACKAGE));
+	// An in-place copy may just not be prefixed yet; a separate copy is final.
+	if (installed && (installed !== NAMESPACE || !isVendor(dir))) {
 		return installed;
 	}
 
@@ -91,10 +92,11 @@ function straussConfig(composer) {
 function targetDir(composer) {
 	const config = straussConfig(composer);
 	const dir = config.target_directory || config.dep_directory;
-	return path.join(
-		typeof dir === 'string' && dir ? dir : 'vendor-prefixed',
-		PACKAGE
-	);
+	return typeof dir === 'string' && dir ? dir : 'vendor-prefixed';
+}
+
+function isVendor(dir) {
+	return path.normalize(dir).replace(/[\\/]+$/, '') === 'vendor';
 }
 
 // Root namespace of the package's first PSR-4 directory, or null if not installed.
@@ -137,6 +139,14 @@ function rootNamespace(dir) {
 
 // Strauss's package list: `packages`, else `require`, minus the exclusions.
 function prefixesPackage(composer, config) {
+	const namespaces = [
+		...(config.exclude_from_prefix?.namespaces || []),
+		...(config.exclude_from_copy?.namespaces || []),
+	].map((ns) => String(ns).replace(/^[\\/]+|[\\/]+$/g, ''));
+	if (namespaces.some((ns) => ns && NAMESPACE.startsWith(ns))) {
+		return false;
+	}
+
 	const listed = Array.isArray(config.packages) ? config.packages : [];
 	const packages = listed.length
 		? listed
