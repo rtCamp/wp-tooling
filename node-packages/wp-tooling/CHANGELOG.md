@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [3.0.0] - 2026-12-25
+## [3.0.0] - 2026-12-28
 
 ### Added
 
@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Removed
 
 - **Breaking:** the init `--clean` / `-c` flag. Cleanup runs once, during first setup, so a cleanup-only run had no use left, and on a set-up project it deleted the project's own files at target paths. Passing it is now an unknown-argument error. A project whose earlier setup stopped before cleanup finished should delete the paths in its starter's `cleanup.targets` by hand.
+- `docs/editor-setup.md`, with the shared VS Code config it described.
 
 ## [2.0.0] - 2026-10-01
 
