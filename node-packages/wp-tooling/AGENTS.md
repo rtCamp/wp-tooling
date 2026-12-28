@@ -119,7 +119,4 @@ internal state.
 - `npm test` / `npm run test:coverage`.
 - `npm run test:watch` — watch mode; this package only (the three config packages don't
   define it).
-- Cutting this package's own release (manual — `release:bump`/`release:changelog` don't
-  apply here, see Directory layout above): bump `package.json`'s `"version"` and rename
-  `CHANGELOG.md`'s `## Unreleased` heading to `## <version> - <YYYY-MM-DD>` (Keep a
-  Changelog), in the same commit.
+- This package's own releases are handled by [release-please](https://github.com/googleapis/release-please-action). The full flow is in the root `AGENTS.md`.
