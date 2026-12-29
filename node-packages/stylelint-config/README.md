@@ -30,7 +30,7 @@ npm install --save-dev @rtcamp/stylelint-config
 Without `@wordpress/scripts`, install the peerDependencies directly:
 
 ```bash
-npm install --save-dev @rtcamp/stylelint-config stylelint@^17 @wordpress/stylelint-config@^27 stylelint-scss@^7
+npm install --save-dev @rtcamp/stylelint-config stylelint@^18 @wordpress/stylelint-config@^28 stylelint-scss@^7
 ```
 
 ## Usage
