@@ -60,12 +60,13 @@ npx wp-tooling <command> --help                      # options for any command
 
 ## Scaffolds
 
-47 scaffolds; the code scaffolds also generate their tests:
+52 scaffolds; the code scaffolds also generate their tests:
 
 | Group | Scaffolds |
 | --- | --- |
-| `wp/*` | admin page, dynamic and interactive blocks, WP-CLI command, custom post type, cron, module, registrable, REST controller, settings page, shortcode, taxonomy, user role |
+| `wp/*` | admin page, dynamic and interactive blocks, WP-CLI command, custom post type, cron, module, registrable, REST controller, security hardening, settings page, shortcode, taxonomy, user role |
 | `wp-api/*` | block bindings, script modules, speculative loading |
+| `integration/*` | ElasticPress query offload, remote API client, Google Tag Manager, signed webhook receiver |
 | `utility/*` | wiring for the wp-primitives cache, feature selector, logger, timer and transients |
 | `setup/*` | Claude skills, EditorConfig, Jest (deprecated), pa11y, performance, PHPUnit, PSR-4, Tailwind, Vitest |
 | `lint/*` | ESLint, Stylelint, PHPCS (core, full and VIP), PHPStan, i18n |

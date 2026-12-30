@@ -80,6 +80,11 @@ Files group by **kind**, never by feature. `<Root>` = project's autoload root (e
 | `wp-api/block-bindings` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp-api/script-module` | `includes/Services/` + `src/js/modules/` + `build/js/modules/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp/block-interactive` | `includes/Blocks/` + `src/blocks/<slug>/` + `build/blocks/<slug>/` | `<Root>\Blocks` | `tests/Blocks/` | `<Root>\Tests\Blocks` | `<Root>\Modules\Blocks` |
+| `wp/security-hardening` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
+| `integration/elasticpress` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
+| `integration/remote-client` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | none: its callers instantiate it |
+| `integration/tag-manager` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
+| `integration/webhook` | `includes/Rest/` | `<Root>\Rest` | `tests/Rest/` | `<Root>\Tests\Rest` | `<Root>\Modules\Rest`: pass `--module_path` when the project names the file differently, e.g. `REST.php` |
 
 `utility/*` is absent from the table on purpose: those are `source: package`, so they have no source dir, no test dir and no module. Each returns one accessor snippet for `<base_path>/Helpers/Util.php` under anchor `// scaffold:utility/<slug>`. Never add a framework `Utils\*` class to a module or to `Main::CLASSES` — they implement neither `Registrable` nor `Shareable`, so the Loader would construct them with the wrong (or a missing) constructor argument.
 
@@ -105,6 +110,11 @@ Write a test-case checklist covering:
   - `wp/block-interactive`: `register_hooks()` defers to `init`, the block dir points at the build output (never the source tree), and registration no-ops before WP 6.5 or before a build. Do **not** assert the block is registered - the build output is gitignored, so that fails on a clean checkout. Also confirm `block.json` still declares `supports.interactivity`: without it core never processes the `data-wp-*` directives and the block silently does nothing.
   - `wp-api/block-bindings`: the source registers on `init` only when the API exists, `SOURCE_NAME` is a name core accepts (namespace prefix, lowercase alphanumerics and dashes), `WP_Block_Bindings_Registry` reports it registered, and `get_value()` returns `null` - not an empty string - when there is nothing to resolve. Context-dependent cases need a block type declaring the source's `uses_context`, since `WP_Block` exposes nothing else.
   - `wp-api/script-module`: both hooks bound only when the API exists, `MODULE_ID` follows core's `@vendor/name` import-map convention, string dependencies normalise to `[ 'id' => ... ]` form, and the enqueued module prints with a URL inside the build directory.
+  - `wp/security-hardening`: a header someone else already set is kept, wp-admin gets none, the CSP is report-only unless `csp_mode=enforce`, the REST users routes refuse anyone without `users_capability` in any case and inside `batch/v1`, `me` and the user's own ID still work, every `?author=` form is a 404 while `/author/<slug>/` works, and the users sitemap and oEmbed author fields are gone. XML-RPC and generic login errors are opt-ins: ask before you turn them on, because Jetpack and the mobile app need XML-RPC.
+  - `integration/elasticpress`: only the **main** query is changed from `pre_get_posts` (secondary queries opt in with `'ep_integrate' => true` where they are built), `should_offload()` picks only meta or taxonomy queries on the post type, a query on a meta key outside `META_KEYS` stays on MySQL, and `FALLBACK_ACTION` fires when MySQL answers a query that asked for the index. Tell the developer to re-index after changing a constant.
+  - `integration/remote-client`: a good answer is cached across requests, the last good copy is served while the API fails, a 404 or 410 drops the copy, a 429 or repeated failures pause the client, POST and PATCH are never retried, and nothing is sent without a credential. Mock with `pre_http_request`. Override `is_error()` when the API reports errors inside a 200 body.
+  - `integration/tag-manager`: nothing prints for an invalid container ID, on an environment that isn't listed, or next to GTM4WP or Site Kit. The host and consent are checked in the browser, so check those on a real page. Ask which consent tool the site uses before you pick `consent`: a wrong value fails silently.
+  - `integration/webhook`: the route accepts POST only, a delivery is refused until a secret is set, the signature is checked over the raw body, a repeat is answered with 200 and not handled twice, and `handle()` runs from the queue. Take the signature inputs from the sender's documentation. Override `get_secret()` in an anonymous subclass rather than defining the real constant.
 
 The engine's shipped test file already covers **Integration** for a plain instance of the kind (e.g. `post_type_exists()` for `wp/cpt` ships written and passing, not as a stub) — list it to confirm coverage, not to write it. Your effort in §7 goes to **Happy path / Edge cases / Error paths**: brief-specific behaviour the engine can't know.
 
@@ -171,7 +181,7 @@ Frameworks per kind:
 
 | Kind | Framework |
 |---|---|
-| `wp/cpt`, `wp/taxonomy`, `wp/cron`, `wp/cli`, `wp/rest`, `wp/shortcode`, `wp/admin-page`, `wp/settings-page`, `wp/user-role`, `wp/registrable`, `wp-api/speculation`, `wp-api/block-bindings`, `wp-api/script-module` | PHPUnit |
+| `wp/cpt`, `wp/taxonomy`, `wp/cron`, `wp/cli`, `wp/rest`, `wp/shortcode`, `wp/admin-page`, `wp/settings-page`, `wp/user-role`, `wp/registrable`, `wp/security-hardening`, `wp-api/speculation`, `wp-api/block-bindings`, `wp-api/script-module`, `integration/*` | PHPUnit |
 | `wp/block-dynamic` | Jest (edit.jsx) + PHPUnit (render method) |
 | `wp/block-interactive` | PHPUnit (registrar). The `view.js` store is not unit-tested: `@wordpress/interactivity` ships ESM only, which the `@wordpress/jest-preset-default` CJS setup cannot resolve. |
 | `ci/*` | actionlint + yaml-parse |
