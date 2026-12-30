@@ -248,6 +248,14 @@ const TRANSFORMS = {
 			.filter((part) => part && part !== '.').length;
 		return depth ? `dirname( __DIR__, ${depth} )` : '__DIR__';
 	},
+	// Emit comma-separated values as quoted NEON strings; templates supply the brackets.
+	'neon-list': (s) =>
+		String(s)
+			.split(',')
+			.map((item) => item.trim())
+			.filter(Boolean)
+			.map((item) => `'${item.replace(/'/g, "''")}'`)
+			.join(', '),
 	// POSIX-shell quote a single argument, only when it needs quoting.
 	'shell-escape': (s) => {
 		const v = String(s);

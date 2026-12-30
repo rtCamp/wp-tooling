@@ -33,7 +33,7 @@ $ ...
 - [ ] Tests pass
 
 ### Housekeeping
-- [ ] `CHANGELOG.md` entry under `## Unreleased`
+- [ ] PR title is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/)
 
 ## Reviewer notes
 

@@ -12,7 +12,7 @@ const ui = require('../../src/ui');
 const fs = require('fs');
 const path = require('path');
 const { run } = require('../../src/init');
-const { makeRoot, touch, capture } = require('./_helpers');
+const { makeRoot, touch, capture, snapshot, tree } = require('./_helpers');
 
 const config = {
 	kind: 'theme',
@@ -27,24 +27,6 @@ const config = {
 	},
 	steps: {},
 };
-
-/**
- * Capture every fixture file, including its exact bytes.
- *
- * @param {string} root Fixture root.
- * @return {Object} Relative paths and contents.
- */
-const snapshot = (root) =>
-	Object.fromEntries(
-		fs
-			.readdirSync(root, { recursive: true })
-			.sort()
-			.filter((file) => fs.statSync(path.join(root, file)).isFile())
-			.map((file) => [
-				file,
-				fs.readFileSync(path.join(root, file)).toString('base64'),
-			])
-	);
 
 describe('setup validates before mutation', () => {
 	let root;
@@ -274,9 +256,18 @@ describe('setup step failures and optional steps', () => {
 		process.exitCode = undefined;
 	});
 
-	test('Composer failure stops cleanup and Git and reports partial setup', async () => {
+	test('Composer failure undoes setup, including the vendor/ it created', async () => {
 		touch(root, 'composer.json', '{}');
+		const before = snapshot(root);
+		const paths = tree(root);
+		let seen;
 		execFileSync.mockImplementationOnce(() => {
+			// Cleanup has run and the marker is not written yet.
+			seen = {
+				target: fs.existsSync(path.join(root, 'keep.txt')),
+				marker: fs.existsSync(path.join(root, '.wp-scaffold.json')),
+			};
+			touch(root, 'vendor/autoload.php', '<?php');
 			throw new Error('Composer failed');
 		});
 		const output = await capture(async () => {
@@ -284,13 +275,163 @@ describe('setup step failures and optional steps', () => {
 				run(stepConfig, { root, argv: ['--name=Acme Blog'] })
 			).rejects.toThrow('Composer failed');
 		});
-		expect(fs.existsSync(path.join(root, 'keep.txt'))).toBe(true);
+		expect(seen).toEqual({ target: false, marker: false });
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
 		expect(git.initRepo).not.toHaveBeenCalled();
 		expect(output.stdout + output.stderr).toContain(
-			'Some changes may remain'
+			'init undid the changes it made'
 		);
+		expect(output.stdout + output.stderr).not.toContain('vendor/');
 		expect(output.stdout).not.toContain('Your new theme is ready');
 		expect(process.exitCode).toBe(1);
+	});
+
+	test('Composer failure keeps a vendor/ that already existed and says so', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'vendor/autoload.php', 'old');
+		execFileSync.mockImplementationOnce(() => {
+			touch(root, 'vendor/autoload.php', 'new');
+			throw new Error('Composer failed');
+		});
+		const output = await capture(async () => {
+			await expect(
+				run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+			).rejects.toThrow('Composer failed');
+		});
+		expect(
+			fs.readFileSync(path.join(root, 'vendor/autoload.php'), 'utf8')
+		).toBe('new');
+		expect(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8')).toBe(
+			'Starter Theme'
+		);
+		expect(fs.existsSync(path.join(root, '.wp-scaffold.json'))).toBe(false);
+		expect(output.stdout + output.stderr).toContain(
+			'Composer may have rewritten vendor/'
+		);
+	});
+
+	test('Composer failure restores a composer.lock it already refreshed', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'composer.lock', 'old hash');
+		const before = snapshot(root);
+		execFileSync
+			.mockImplementationOnce(() =>
+				touch(root, 'composer.lock', 'new hash')
+			)
+			.mockImplementationOnce(() => {
+				throw new Error('dump-autoload failed');
+			});
+		await capture(async () => {
+			await expect(
+				run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+			).rejects.toThrow('dump-autoload failed');
+		});
+		expect(snapshot(root)).toEqual(before);
+	});
+
+	test('refreshes composer.lock before the autoloader when one exists', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'composer.lock', '{}');
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync.mock.calls.map(([, args]) => args[0])).toEqual([
+			'update',
+			'dump-autoload',
+		]);
+		expect(execFileSync.mock.calls[0][1]).toEqual(
+			expect.arrayContaining(['--lock', '--no-install'])
+		);
+	});
+
+	test('skips the lock refresh without a composer.lock', async () => {
+		touch(root, 'composer.json', '{}');
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync.mock.calls.map(([, args]) => args[0])).toEqual([
+			'dump-autoload',
+		]);
+	});
+
+	test('a failed lock refresh warns and setup still completes', async () => {
+		touch(root, 'composer.json', '{}');
+		touch(root, 'composer.lock', '{}');
+		execFileSync.mockImplementationOnce(() => {
+			throw new Error('curl error 7');
+		});
+		const output = await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(output.stdout + output.stderr).toContain(
+			'Could not refresh composer.lock'
+		);
+		expect(execFileSync.mock.calls.map(([, args]) => args[0])).toEqual([
+			'update',
+			'dump-autoload',
+		]);
+		expect(git.commitAll).toHaveBeenCalled();
+		expect(process.exitCode).toBeUndefined();
+	});
+
+	test("runs the project's lint:js:fix after the rename", async () => {
+		touch(
+			root,
+			'package.json',
+			JSON.stringify({ scripts: { 'lint:js:fix': 'eslint --fix' } })
+		);
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync).toHaveBeenCalledWith(
+			'npm',
+			['run', 'lint:js:fix'],
+			expect.objectContaining({ cwd: root })
+		);
+	});
+
+	test('formats once setup is complete and its trash is gone', async () => {
+		touch(
+			root,
+			'package.json',
+			JSON.stringify({ scripts: { 'lint:js:fix': 'eslint --fix' } })
+		);
+		let seen;
+		execFileSync.mockImplementationOnce(() => {
+			seen = fs.readdirSync(root).sort();
+		});
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(seen).toEqual(['.wp-scaffold.json', 'package.json']);
+	});
+
+	test('a failed lint:js:fix warns and setup still completes', async () => {
+		touch(
+			root,
+			'package.json',
+			JSON.stringify({ scripts: { 'lint:js:fix': 'eslint --fix' } })
+		);
+		execFileSync.mockImplementation(() => {
+			throw new Error('eslint failed');
+		});
+		const output = await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(output.stdout + output.stderr).toContain(
+			'npm run lint:js:fix failed'
+		);
+		expect(git.commitAll).toHaveBeenCalled();
+		expect(process.exitCode).toBeUndefined();
+	});
+
+	test('skips formatting without a lint:js:fix script', async () => {
+		touch(root, 'package.json', JSON.stringify({ scripts: {} }));
+		await capture(() =>
+			run(stepConfig, { root, argv: ['--name=Acme Blog'] })
+		);
+		expect(execFileSync).not.toHaveBeenCalled();
 	});
 
 	test.each(['initRepo', 'installGitHooks', 'commitAll'])(
@@ -351,7 +492,9 @@ describe('setup step failures and optional steps', () => {
 		expect(process.exitCode).toBeUndefined();
 	});
 
-	test('feature failure prevents identity persistence and cleanup', async () => {
+	test('feature failure undoes setup', async () => {
+		const before = snapshot(root);
+		const paths = tree(root);
 		const feature = {
 			key: 'demo',
 			label: 'Demo',
@@ -372,12 +515,107 @@ describe('setup step failures and optional steps', () => {
 				)
 			).rejects.toThrow('Feature setup failed');
 		});
-		expect(fs.existsSync(path.join(root, 'keep.txt'))).toBe(true);
-		expect(fs.existsSync(path.join(root, '.wp-scaffold.json'))).toBe(false);
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
 		expect(git.initRepo).not.toHaveBeenCalled();
 	});
 
-	test('identity persistence failure prevents cleanup and Git', async () => {
+	test('a failing feature also undoes the features enabled before it', async () => {
+		touch(root, 'package.json', '{}');
+		const before = snapshot(root);
+		const paths = tree(root);
+		const features = [
+			{
+				key: 'good',
+				label: 'Good',
+				detect: (api) => api.exists('assets/good.css'),
+				onEnable(api) {
+					api.write('assets/good.css', 'body {}');
+					api.editPackageJson((pkg) => {
+						pkg.good = true;
+					});
+				},
+				onDisable() {},
+			},
+			{
+				key: 'bad',
+				label: 'Bad',
+				detect: () => false,
+				onEnable() {
+					throw new Error('hook failed');
+				},
+				onDisable() {},
+			},
+		];
+		await capture(async () => {
+			await expect(
+				run(
+					{ ...stepConfig, features },
+					{
+						root,
+						argv: [
+							'--yes',
+							'--name=Acme Blog',
+							'--features=good,bad',
+						],
+					}
+				)
+			).rejects.toThrow('Feature setup failed: bad');
+		});
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
+	});
+
+	test('a feature whose own undo fails is reported, not announced as undone', async () => {
+		const feature = {
+			key: 'demo',
+			label: 'Demo',
+			detect: () => false,
+			onEnable(api) {
+				api.write('demo.txt', 'on');
+				throw new Error('hook failed');
+			},
+			onDisable() {},
+		};
+		const remove = fs.rmSync;
+		jest.spyOn(fs, 'rmSync').mockImplementation((target, ...options) => {
+			if (target === path.join(root, 'demo.txt')) {
+				throw new Error('demo undo failed');
+			}
+			return remove(target, ...options);
+		});
+		let failure;
+		const output = await capture(async () => {
+			failure = await run(
+				{ ...stepConfig, features: [feature] },
+				{
+					root,
+					argv: ['--yes', '--name=Acme Blog', '--features=demo'],
+				}
+			).catch((error) => error);
+		});
+		expect(failure).toBeInstanceOf(AggregateError);
+		expect(failure.message).toBe(
+			'Feature setup failed: demo; rollback failed: demo undo failed'
+		);
+		expect(output.stdout + output.stderr).toContain(
+			'some changes could not be undone (demo undo failed)'
+		);
+		expect(output.stdout + output.stderr).not.toContain('init undid');
+		// Everything else was still restored.
+		expect(fs.readFileSync(path.join(root, 'keep.txt'), 'utf8')).toBe(
+			'Starter Theme'
+		);
+		expect(fs.existsSync(path.join(root, '.wp-scaffold.json'))).toBe(false);
+	});
+
+	test('identity persistence failure after Composer undoes setup, including vendor/', async () => {
+		touch(root, 'composer.json', '{}');
+		const before = snapshot(root);
+		const paths = tree(root);
+		execFileSync.mockImplementationOnce(() => {
+			touch(root, 'vendor/autoload.php', '<?php');
+		});
 		const originalWrite = fs.writeFileSync;
 		jest.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
 			if (path.basename(file) === '.wp-scaffold.json') {
@@ -390,7 +628,9 @@ describe('setup step failures and optional steps', () => {
 				run(stepConfig, { root, argv: ['--yes', '--name=Acme Blog'] })
 			).rejects.toThrow('identity write failed');
 		});
-		expect(fs.existsSync(path.join(root, 'keep.txt'))).toBe(true);
+		expect(execFileSync).toHaveBeenCalledTimes(1);
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
 		expect(git.initRepo).not.toHaveBeenCalled();
 	});
 
@@ -440,15 +680,18 @@ describe('entry-point error reporting', () => {
 		expect(detect).not.toHaveBeenCalled();
 	});
 	test.each(['keep.txt', null, false, ''])(
-		'standalone cleanup rejects malformed targets %j before deleting files',
+		'setup rejects malformed cleanup targets %j before changing files',
 		async (targets) => {
 			touch(root, 'keep.txt', 'keep');
-			jest.spyOn(ui, 'confirm').mockResolvedValue(true);
 			await capture(async () => {
 				await expect(
 					run(
-						{ ...config, cleanup: { targets } },
-						{ root, argv: ['--clean'] }
+						{
+							...config,
+							cleanup: { targets },
+							steps: { cleanup: true },
+						},
+						{ root, argv: ['--yes', '--name=Acme Blog'] }
 					)
 				).rejects.toThrow(/Expected cleanup.targets to be an array/);
 			});
@@ -540,4 +783,309 @@ describe('setup identity transaction', () => {
 			expect(snapshot(root)).toEqual(before);
 		}
 	);
+});
+
+describe('first-setup cleanup moves and key removals', () => {
+	let root;
+	const cleanupConfig = {
+		kind: 'theme',
+		source: { name: 'Starter Theme' },
+		cleanup: {
+			targets: ['CONTRIBUTING.md'],
+			replace: [{ from: 'README.theme.md', to: 'README.md' }],
+			unset: [{ file: 'package.json', keys: ['homepage', 'bugs'] }],
+		},
+		steps: { cleanup: true, git: true },
+	};
+	const starterReadme = '# Starter Theme starter kit\n';
+	const starterPackage = `${JSON.stringify(
+		{
+			name: 'starter-theme',
+			homepage: 'https://example.com/starter-theme',
+			bugs: { url: 'https://example.com/starter-theme/issues' },
+			license: 'GPL-2.0-or-later',
+		},
+		null,
+		'\t'
+	)}\n`;
+	const setupPackage = `${JSON.stringify(
+		{ name: 'acme-blog', license: 'GPL-2.0-or-later' },
+		null,
+		'\t'
+	)}\n`;
+	const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+	const exists = (rel) => fs.existsSync(path.join(root, rel));
+	const setUp = (argv, setupConfig = cleanupConfig) =>
+		capture(() => run(setupConfig, { root, argv }));
+
+	beforeEach(() => {
+		root = makeRoot();
+		touch(root, 'README.md', starterReadme);
+		touch(root, 'README.theme.md', '# Starter Theme\n');
+		touch(root, 'CONTRIBUTING.md', 'Contribute to the starter.');
+		touch(root, 'package.json', starterPackage);
+		process.exitCode = undefined;
+		jest.spyOn(ui, 'confirm').mockResolvedValue(true);
+		git.initRepo.mockReturnValue(true);
+		git.commitAll.mockReturnValue(true);
+	});
+	afterEach(() => {
+		jest.restoreAllMocks();
+		jest.clearAllMocks();
+		fs.rmSync(root, { recursive: true, force: true });
+		process.exitCode = undefined;
+	});
+
+	test('first setup applies the moves, key removals and targets before the initial commit', async () => {
+		let committed;
+		git.commitAll.mockImplementation(() => {
+			committed = {
+				readme: read('README.md'),
+				template: exists('README.theme.md'),
+				contributing: exists('CONTRIBUTING.md'),
+				pkg: read('package.json'),
+			};
+			return true;
+		});
+		await setUp(['--name=Acme Blog']);
+		expect(process.exitCode).toBeUndefined();
+		expect(git.commitAll).toHaveBeenCalledTimes(1);
+		expect(committed).toEqual({
+			readme: '# Acme Blog\n',
+			template: false,
+			contributing: false,
+			pkg: setupPackage,
+		});
+	});
+
+	test('a source folder that is also a target is emptied by the moves, then deleted', async () => {
+		touch(root, 'starter-docs/README.md', '# Starter Theme docs\n');
+		await setUp(['--yes', '--name=Acme Blog'], {
+			...cleanupConfig,
+			cleanup: {
+				targets: ['starter-docs'],
+				replace: [{ from: 'starter-docs/README.md', to: 'README.md' }],
+			},
+		});
+		expect(process.exitCode).toBeUndefined();
+		expect(read('README.md')).toBe('# Acme Blog docs\n');
+		expect(exists('starter-docs')).toBe(false);
+	});
+
+	test('reinit leaves an edited README, a new template and re-added keys alone', async () => {
+		await setUp(['--yes', '--name=Acme Blog']);
+		const ownPackage =
+			'{\n\t"homepage": "https://example.com/our-site"\n}\n';
+		touch(root, 'README.md', 'Our own README\n');
+		touch(root, 'README.theme.md', '# Template\n');
+		touch(root, 'package.json', ownPackage);
+		// The project's own file at a cleanup target path.
+		touch(root, 'CONTRIBUTING.md', 'Contribute to our site.');
+		await setUp(['--reinit', '--yes', '--name=Cedar Blog']);
+		expect(process.exitCode).toBeUndefined();
+		expect(read('README.md')).toBe('Our own README\n');
+		expect(read('README.theme.md')).toBe('# Template\n');
+		expect(read('package.json')).toBe(ownPackage);
+		expect(read('CONTRIBUTING.md')).toBe('Contribute to our site.');
+	});
+
+	test.each([
+		['--clean', false],
+		['-c', false],
+		['--clean', true],
+		['-c', true],
+	])(
+		'%s is an unknown argument (already set up: %s)',
+		async (flag, setUpFirst) => {
+			if (setUpFirst) {
+				await setUp(['--yes', '--name=Acme Blog']);
+				touch(root, 'CONTRIBUTING.md', 'Contribute to our site.');
+			}
+			const before = snapshot(root);
+			const output = await setUp([flag]);
+			expect(output.stdout + output.stderr).toContain(
+				`Unknown argument(s): ${flag}`
+			);
+			expect(process.exitCode).toBe(1);
+			expect(snapshot(root)).toEqual(before);
+		}
+	);
+
+	test('a disabled cleanup step skips the moves and key removals', async () => {
+		await setUp(['--yes', '--name=Acme Blog'], {
+			...cleanupConfig,
+			steps: {},
+		});
+		expect(exists('README.theme.md')).toBe(true);
+		expect(exists('CONTRIBUTING.md')).toBe(true);
+		expect(JSON.parse(read('package.json')).homepage).toBe(
+			'https://example.com/acme-blog'
+		);
+	});
+
+	test('a cancelled setup leaves the starter unchanged', async () => {
+		ui.confirm.mockResolvedValue(false);
+		const before = snapshot(root);
+		await setUp(['--name=Acme Blog']);
+		expect(snapshot(root)).toEqual(before);
+		expect(process.exitCode).toBe(130);
+	});
+
+	test('a JSON file that fails to parse undoes setup, and a plain rerun is a clean first setup', async () => {
+		touch(root, 'package.json', '{ broken');
+		const before = snapshot(root);
+		const paths = tree(root);
+		const output = await capture(async () => {
+			await expect(
+				run(cleanupConfig, {
+					root,
+					argv: ['--yes', '--name=Acme Blog'],
+				})
+			).rejects.toThrow(/package\.json to be valid JSON/);
+		});
+		expect(process.exitCode).toBe(1);
+		expect(output.stdout + output.stderr).toContain(
+			'init undid the changes it made'
+		);
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
+
+		// Fix the JSON and run setup again: no marker, so it is a first setup.
+		touch(root, 'package.json', starterPackage);
+		process.exitCode = undefined;
+		await setUp(['--yes', '--name=Acme Blog']);
+		expect(process.exitCode).toBeUndefined();
+		expect(read('README.md')).toBe('# Acme Blog\n');
+		expect(exists('README.theme.md')).toBe(false);
+		expect(exists('CONTRIBUTING.md')).toBe(false);
+		expect(read('package.json')).toBe(setupPackage);
+	});
+
+	test('a failure after the key removals and a target deletion undoes all of cleanup', async () => {
+		touch(root, 'NOTES.md', 'Starter notes');
+		const twoTargets = {
+			...cleanupConfig,
+			cleanup: {
+				...cleanupConfig.cleanup,
+				targets: ['CONTRIBUTING.md', 'NOTES.md'],
+			},
+		};
+		const before = snapshot(root);
+		const paths = tree(root);
+		const rename = fs.renameSync;
+		const spy = jest
+			.spyOn(fs, 'renameSync')
+			.mockImplementation((from, to) => {
+				if (from === path.join(root, 'NOTES.md')) {
+					throw new Error('target removal failed');
+				}
+				return rename(from, to);
+			});
+		await capture(async () => {
+			await expect(
+				run(twoTargets, { root, argv: ['--yes', '--name=Acme Blog'] })
+			).rejects.toThrow('target removal failed');
+		});
+		spy.mockRestore();
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
+
+		process.exitCode = undefined;
+		await setUp(['--yes', '--name=Acme Blog'], twoTargets);
+		expect(process.exitCode).toBeUndefined();
+		expect(exists('NOTES.md')).toBe(false);
+		expect(exists('CONTRIBUTING.md')).toBe(false);
+		expect(read('package.json')).toBe(setupPackage);
+	});
+
+	test('a failed --reinit restores the previous identity and files', async () => {
+		await setUp(['--yes', '--name=Acme Blog']);
+		const before = snapshot(root);
+		const paths = tree(root);
+		const write = fs.writeFileSync;
+		let failed = false;
+		jest.spyOn(fs, 'writeFileSync').mockImplementation((file, ...args) => {
+			if (!failed && path.basename(file) === '.wp-scaffold.json') {
+				failed = true;
+				throw new Error('identity write failed');
+			}
+			return write(file, ...args);
+		});
+		await capture(async () => {
+			await expect(
+				run(cleanupConfig, {
+					root,
+					argv: ['--reinit', '--yes', '--name=Cedar Blog'],
+				})
+			).rejects.toThrow('identity write failed');
+		});
+		expect(snapshot(root)).toEqual(before);
+		expect(tree(root)).toEqual(paths);
+	});
+
+	test.each([[[]], [['--reinit']]])(
+		'a leftover trash folder stops setup %j before anything changes',
+		async (extra) => {
+			if (extra.length) {
+				await setUp(['--yes', '--name=Acme Blog']);
+			}
+			touch(root, '.wp-init-trash-abc123/0/SECURITY.md', 'removed');
+			const before = snapshot(root);
+			const paths = tree(root);
+			const output = await capture(() =>
+				run(cleanupConfig, {
+					root,
+					argv: [...extra, '--yes', '--name=Cedar Blog'],
+				})
+			);
+			expect(output.stdout + output.stderr).toContain(
+				'Found .wp-init-trash-abc123 from an earlier setup'
+			);
+			expect(process.exitCode).toBe(1);
+			expect(snapshot(root)).toEqual(before);
+			expect(tree(root)).toEqual(paths);
+		}
+	);
+
+	test('a trash folder that cannot be removed skips the initial commit', async () => {
+		const remove = fs.rmSync;
+		jest.spyOn(fs, 'rmSync').mockImplementation((target, ...options) => {
+			if (path.basename(String(target)).startsWith('.wp-init-trash-')) {
+				throw new Error('busy');
+			}
+			return remove(target, ...options);
+		});
+		const output = await setUp(['--name=Acme Blog']);
+		const [trash] = fs
+			.readdirSync(root)
+			.filter((name) => name.startsWith('.wp-init-trash-'));
+		expect(process.exitCode).toBeUndefined();
+		expect(exists('.wp-scaffold.json')).toBe(true);
+		expect(git.initRepo).toHaveBeenCalledTimes(1);
+		expect(git.commitAll).not.toHaveBeenCalled();
+		expect(output.stdout + output.stderr).toContain(
+			`Skipped the initial commit because ${trash} is still there`
+		);
+	});
+
+	test('an invalid move is rejected before setup changes anything', async () => {
+		const invalidConfig = {
+			...cleanupConfig,
+			cleanup: {
+				...cleanupConfig.cleanup,
+				replace: [{ from: 'README.theme.md', to: 'CONTRIBUTING.md' }],
+			},
+		};
+		const before = snapshot(root);
+		await capture(async () => {
+			await expect(
+				run(invalidConfig, {
+					root,
+					argv: ['--yes', '--name=Acme Blog'],
+				})
+			).rejects.toThrow(/outside cleanup target "CONTRIBUTING\.md"/);
+		});
+		expect(snapshot(root)).toEqual(before);
+		expect(process.exitCode).toBe(1);
+	});
 });

@@ -29,7 +29,6 @@ const {
 	REQUIRED_FIELDS,
 	ALLOWED_SOURCES,
 	ALLOWED_WIZARD_STEPS,
-	ALLOWED_LENSES,
 	ALLOWED_TEST_FRAMEWORKS,
 	ALLOWED_SECRET_SCOPES,
 	ALLOWED_INPUT_TRANSFORMS,
@@ -174,12 +173,12 @@ function validate(scaffold) {
 			).join(', ')}`
 		);
 	}
-	if (scaffold.lens !== undefined) {
-		errors.push(...validateLens(scaffold.lens));
-	}
 
 	if (scaffold.files !== undefined) {
 		errors.push(...validateFiles(scaffold.files));
+	}
+	if (scaffold.fail_if_exists !== undefined) {
+		errors.push(...validateFailIfExists(scaffold.fail_if_exists));
 	}
 	if (scaffold.inputs !== undefined) {
 		errors.push(...validateInputs(scaffold.inputs));
@@ -206,24 +205,6 @@ function validate(scaffold) {
 		}
 	}
 
-	return errors;
-}
-
-function validateLens(lens) {
-	if (!Array.isArray(lens) || lens.length === 0) {
-		return ['lens: must be a non-empty array of lens names'];
-	}
-	const errors = [];
-	lens.forEach((name, i) => {
-		if (!ALLOWED_LENSES.includes(name)) {
-			errors.push(
-				`lens[${i}]: must be one of ${ALLOWED_LENSES.join(', ')}`
-			);
-		}
-	});
-	if (new Set(lens).size !== lens.length) {
-		errors.push('lens: must not contain duplicates');
-	}
 	return errors;
 }
 
@@ -258,6 +239,19 @@ function validateFiles(files) {
 			}
 		}
 	}
+	return errors;
+}
+
+function validateFailIfExists(paths) {
+	if (!Array.isArray(paths)) {
+		return ['fail_if_exists: must be an array'];
+	}
+	const errors = [];
+	paths.forEach((p, i) => {
+		if (typeof p !== 'string' || p.length === 0) {
+			errors.push(`fail_if_exists[${i}]: must be a non-empty string`);
+		}
+	});
 	return errors;
 }
 

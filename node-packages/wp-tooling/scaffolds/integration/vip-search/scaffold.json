@@ -5,7 +5,6 @@
 	"description": "Adds a Registrable that sends heavy meta and taxonomy queries on one post type to VIP Search (or any ElasticPress backend) through the 'ep_integrate' query var. Adds the queried meta keys to VIP Search's post meta allow list, which indexes none by default, and fires an action whenever an offloaded query silently falls back to MySQL: integration not enabled for the environment, VIP search rate limiting, or an index error. No-ops when no ElasticPress backend is loaded.",
 	"source": "template",
 	"wizard_step": "integrations",
-	"lens": ["vip-readiness", "performance"],
 	"inputs": [
 		{
 			"key": "namespace",

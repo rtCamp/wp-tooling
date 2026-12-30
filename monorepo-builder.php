@@ -43,15 +43,13 @@ return static function (MBConfig $mbConfig): void {
     $mbConfig->dataToAppend([
         'require-dev' => [
             'phpunit/phpunit' => '^12.0',
-            'phpstan/phpstan' => '^2.0',
+            'phpstan/phpstan' => '^2.3',
             'szepeviktor/phpstan-wordpress' => '^2.0',
             'squizlabs/php_codesniffer' => '^3.10',
         ],
     ]);
 
-    // Lockstep release pipeline. Tags are pushed here; the actual subtree
-    // split to satellite repos is driven by .github/workflows/release-php.yml
-    // (git subtree split, pushed with a per-mirror SSH deploy key).
+    // Legacy lockstep release pipeline. Use per-package tags for Composer releases (see AGENTS.md).
     $mbConfig->workers([
         // Pin every package to depend on the same version of its siblings.
         SetCurrentMutualDependenciesReleaseWorker::class,
@@ -65,7 +63,7 @@ return static function (MBConfig $mbConfig): void {
         // Create the git tag locally.
         TagVersionReleaseWorker::class,
 
-        // Push the tag — this is what triggers the split workflow.
+        // Push the tag.
         PushTagReleaseWorker::class,
 
         // Bump mutual dependencies to the next dev version (e.g. ^1.1@dev).

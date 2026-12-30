@@ -1,11 +1,22 @@
 <?php
+/**
+ * Deliberately non-compliant fixture for testing rtCampWP's strict layer.
+ *
+ *  Checks:
+ * - SlevomatCodingStandard.TypeHints.DeclareStrictTypes
+ * - SlevomatCodingStandard.TypeHints.MissingAnyTypeHint
+ * - Generic.Arrays.DisallowLongArraySyntax
+ * - SlevomatCodingStandard.Functions.DisallowEmptyFunction
+ * - SlevomatCodingStandard.Namespaces.MultipleUsesPerLine
+ * among others.
+ */
 
-// Deliberately non-compliant fixture: trips rtCampWP's strict layer.
-// Missing declare(strict_types=1), untyped parameter, no return type, and
-// long array syntax — exercises DeclareStrictTypes, MissingAnyTypeHint and
-// DisallowLongArraySyntax, among other sniffs.
+use Example\{First_Dependency, Second_Dependency};
 
 function example_function( $value ) {
 	$data = array( 1, 2, 3 );
 	return $data[ $value ];
+}
+
+function example_empty_function() {
 }

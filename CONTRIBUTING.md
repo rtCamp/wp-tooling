@@ -52,8 +52,7 @@ npm run check                                                        # lint + te
 - [ ] Tests added for new behaviour
 - [ ] Breaking changes to a public contract (CLI flags, config exports, PHPCS/PHPStan
       rules) are called out in the PR description
-- [ ] `CHANGELOG.md` entry added under `## Unreleased` in the changed package(s)
-- [ ] Conventional Commits
+- [ ] PR title is a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/)
 
 ## License
 

@@ -247,7 +247,6 @@ describe('execute() result shape', () => {
 			id: 'wp/cli',
 			slug: 'cli',
 			kind: 'template',
-			lens: null,
 			dryRun: true,
 		});
 		expect(result.engine.wrote).toEqual(['includes/Cli/QmExport.php']);
@@ -495,6 +494,27 @@ describe('execute() error paths', () => {
 			description: 'Slug for the command.',
 			discover_from: null,
 		});
+	});
+
+	it.each(['', '   '])(
+		'treats a blank required input (%j) as missing',
+		async (blank) => {
+			await expect(
+				registry.execute('wp/cli', { name: blank }, { dryRun: true })
+			).rejects.toMatchObject({
+				code: 'EMISSINGINPUT',
+				missing: ['name'],
+			});
+		}
+	);
+
+	it('accepts a blank optional input', async () => {
+		const result = await registry.execute(
+			'wp/cli',
+			{ name: 'export', namespace: '' },
+			{ dryRun: true, cwd: makeTmpDir() }
+		);
+		expect(result.engine.inputs.namespace).toBe('');
 	});
 });
 

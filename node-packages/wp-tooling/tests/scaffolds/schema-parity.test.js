@@ -46,9 +46,9 @@ const everyKey = () => ({
 	description: 'Adds a CLI command.',
 	source: 'template',
 	wizard_step: null,
-	lens: ['performance'],
 	module_class: 'Inc\\Cli\\Command',
 	files: [{ src: 'a.mustache', dest: 'a.php', raw: false }],
+	fail_if_exists: ['a.php'],
 	inputs: [
 		{
 			key: 'mode',

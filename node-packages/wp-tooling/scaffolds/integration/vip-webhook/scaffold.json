@@ -5,7 +5,6 @@
 	"description": "Adds a REST controller extending AbstractRESTController from rtcamp/wp-primitives that receives signed JSON webhooks the way they survive at scale: it verifies an HMAC-SHA256 signature over the raw body in constant time, refuses every delivery until a shared secret is configured, caps the body size, acknowledges a retried delivery without queueing it twice, and hands the payload to a queue (Action Scheduler when loaded, WP-Cron otherwise) instead of doing the work inside the request. The secret is read from a VIP environment variable, or a constant of the same name elsewhere; it is never written by the scaffold.",
 	"source": "template",
 	"wizard_step": "integrations",
-	"lens": ["security", "vip-readiness", "performance"],
 	"inputs": [
 		{
 			"key": "namespace",

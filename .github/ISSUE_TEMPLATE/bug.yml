@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in wp-tooling, its config packages, wp-phpcs or wp-phpstan misbehaves.
+type: Bug
+labels:
+  - "Type: Bug"
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Found a security issue? Please
+        [report it privately](https://github.com/rtCamp/wp-tooling/security/advisories/new)
+        instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you saw and what you expected. Paste errors, logs or screenshots here, with passwords, keys and private details removed.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce it
+      description: The command you ran, with its flags, and any config it reads.
+    validations:
+      required: false
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The package and its version, and your Node or PHP version.
+      placeholder: "@rtcamp/wp-tooling 2.0.0, Node 24"
+    validations:
+      required: false

@@ -72,6 +72,72 @@ describe('detectChanges', () => {
 		expect(r['php-count']).toBe(0);
 	});
 
+	test('ES-module and TypeScript files count as js', () => {
+		const js = [
+			'src/a.js',
+			'src/b.cjs',
+			'src/c.mjs',
+			'src/d.jsx',
+			'src/e.ts',
+			'src/f.cts',
+			'src/g.mts',
+			'src/h.tsx',
+			'src/types.d.ts',
+			'eslint.config.mjs',
+			'src/__snapshots__/a.test.js.snap',
+		];
+		// tsconfig.json is js too, as tool config; see the JS tool config cases.
+		const notJs = ['src/data.json', 'src/a.jsonc'];
+		const r = detectChanges({
+			files: [...js, ...notJs],
+			includeFiles: true,
+		});
+		expect(r['js-files']).toEqual(js);
+	});
+
+	test('linter configs count in the bucket they configure', () => {
+		const jsConfigs = [
+			'eslint.config.mjs',
+			'.eslintrc',
+			'.eslintrc.js',
+			'.eslintrc.json',
+			'.eslintrc.yml',
+			'.eslintignore',
+			'.prettierrc',
+			'.prettierrc.json',
+			'prettier.config.js',
+			'.prettierignore',
+			'.babelrc',
+			'.babelrc.json',
+			'babel.config.js',
+			'babel.config.json',
+		];
+		const cssConfigs = [
+			'.stylelintrc',
+			'.stylelintrc.json',
+			'.stylelintrc.yaml',
+			'.stylelintignore',
+			'plugins/acme/.stylelintrc.json',
+		];
+		// tsconfig*.json and .browserslistrc are bucketed too: see the
+		// tool config cases below.
+		const neither = ['.editorconfig', '.lintstagedrc.json'];
+		const r = detectChanges({
+			files: [
+				...jsConfigs,
+				...cssConfigs,
+				'stylelint.config.mjs',
+				...neither,
+			],
+			includeFiles: true,
+		});
+		expect(r['js-files']).toEqual([...jsConfigs, 'stylelint.config.mjs']);
+		expect(r['css-files']).toEqual([...cssConfigs, 'stylelint.config.mjs']);
+		expect(r['total-count']).toBe(
+			jsConfigs.length + cssConfigs.length + 1 + neither.length
+		);
+	});
+
 	test('phpstan.neon and phpstan.neon.dist count as php', () => {
 		const r = detectChanges({
 			files: ['phpstan.neon', 'phpstan.neon.dist'],
@@ -82,6 +148,110 @@ describe('detectChanges', () => {
 	test('composer.json and composer.lock count as php', () => {
 		const r = detectChanges({ files: ['composer.json', 'composer.lock'] });
 		expect(r['php-count']).toBe(2);
+	});
+
+	test.each([
+		'phpcs.xml',
+		'phpcs.xml.dist',
+		'.phpcs.xml.dist',
+		'phpcs.i18n.xml.dist',
+		'phpcs-custom.xml',
+		'phpunit-multisite.xml.dist',
+		'phpunit.xml',
+		'phpunit.xml.dist',
+		'.wp-env.json',
+		'.wp-env.override.json',
+		'.wp-env.tests.json',
+		'.distignore',
+		'plugins/acme/phpcs.xml.dist',
+	])('PHP tool config %s counts as php only', (file) => {
+		const r = detectChanges({ files: [file] });
+		expect(r['php-count']).toBe(1);
+		expect(r['js-count']).toBe(0);
+		expect(r['css-count']).toBe(0);
+	});
+
+	test.each([
+		'.eslintrc',
+		'.eslintrc.json',
+		'.eslintrc.yml',
+		'.eslintignore',
+		'.prettierrc',
+		'.prettierrc.json',
+		'.babelrc',
+		'babel.config.json',
+		'tsconfig.json',
+		'tsconfig.build.json',
+		'tsconfig-base.json',
+		'tsconfig.app.build.json',
+		'jsconfig.test.build.json',
+		'jsconfig.json',
+		'jest.config.json',
+	])('JS tool config %s counts as js only', (file) => {
+		const r = detectChanges({ files: [file] });
+		expect(r['js-count']).toBe(1);
+		expect(r['css-count']).toBe(0);
+		expect(r['php-count']).toBe(0);
+	});
+
+	test.each([
+		'.stylelintrc',
+		'.stylelintrc.json',
+		'.stylelintignore',
+		'stylelint.config.js',
+		'stylelint.config.mjs',
+		'postcss.config.js',
+	])('CSS tool config %s counts as css', (file) => {
+		const r = detectChanges({ files: [file] });
+		expect(r['css-count']).toBe(1);
+		expect(r['php-count']).toBe(0);
+	});
+
+	test.each(['.browserslistrc', 'themes/acme/.browserslistrc'])(
+		'%s counts under both css and js',
+		(file) => {
+			const r = detectChanges({ files: [file] });
+			expect(r['css-count']).toBe(1);
+			expect(r['js-count']).toBe(1);
+			expect(r['php-count']).toBe(0);
+		}
+	);
+
+	// test-php runs wp-env on the .nvmrc Node version.
+	test.each(['.nvmrc', 'themes/acme/.nvmrc'])(
+		'%s counts under css, js and php',
+		(file) => {
+			const r = detectChanges({ files: [file] });
+			expect(r['css-count']).toBe(1);
+			expect(r['js-count']).toBe(1);
+			expect(r['php-count']).toBe(1);
+		}
+	);
+
+	test.each(['block.json', 'src/blocks/hero/block.json'])(
+		'%s counts under js and php',
+		(file) => {
+			const r = detectChanges({ files: [file] });
+			expect(r['js-count']).toBe(1);
+			expect(r['php-count']).toBe(1);
+			expect(r['css-count']).toBe(0);
+		}
+	);
+
+	test.each([
+		'README.md',
+		'data.json',
+		'phpcs.txt',
+		'my-phpunit.xml',
+		'my.tsconfig.json',
+		'myblock.json',
+		'notes/tsconfig.md',
+		'readme.txt',
+	])('unrelated file %s lands in no bucket', (file) => {
+		const r = detectChanges({ files: [file] });
+		expect(r['css-count']).toBe(0);
+		expect(r['js-count']).toBe(0);
+		expect(r['php-count']).toBe(0);
 	});
 
 	test('string --ignore overrides the default', () => {

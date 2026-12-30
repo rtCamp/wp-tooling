@@ -28,7 +28,7 @@ src/
   hooks/            index.js, install.js, templates/ — git hook installer + shell templates
                     (commit-msg, pre-commit)
   init/             cleanup.js, examples.js, features.js, git.js, identity.js, index.js,
-                    manage.js, persist.js, transform.js — shared init engine for consumer
+                    journal.js, manage.js, persist.js, transform.js — shared init engine for consumer
                     WP plugin/theme starters
   release/          bump.js, changelog.js, context.js, index.js, zip.js — version
                     bump/changelog/zip for CONSUMER WordPress plugins/themes only
@@ -42,7 +42,7 @@ src/
                     updater.js, util.js, detectors/ — version monitor detectors/updaters/reporters
 bin/wp-tooling.js   thin shim requiring ../src/cli/index.js
 scaffolds/          top-level categories: ci/, lint/, setup/, wp/
-docs/               ai-orchestration.md, authoring-scaffolds.md, editor-setup.md,
+docs/               ai-orchestration.md, authoring-scaffolds.md,
                     examples.md, wp-primitives-contract.md
 skills/             README.md + scaffold/ + setup/ + devtools-setup/ (each with SKILL.md + evals/);
                     *-workspace/ dirs are gitignored eval scratch, not shipped content
@@ -119,7 +119,4 @@ internal state.
 - `npm test` / `npm run test:coverage`.
 - `npm run test:watch` — watch mode; this package only (the three config packages don't
   define it).
-- Cutting this package's own release (manual — `release:bump`/`release:changelog` don't
-  apply here, see Directory layout above): bump `package.json`'s `"version"` and rename
-  `CHANGELOG.md`'s `## Unreleased` heading to `## <version> - <YYYY-MM-DD>` (Keep a
-  Changelog), in the same commit.
+- This package's own releases are handled by [release-please](https://github.com/googleapis/release-please-action). The full flow is in the root `AGENTS.md`.

@@ -73,16 +73,13 @@ Files group by **kind**, never by feature. `<Root>` = project's autoload root (e
 | `wp/admin-page` | `includes/Admin/` | `<Root>\Admin` | `tests/Admin/` | `<Root>\Tests\Admin` | `<Root>\Modules\Admin` |
 | `wp/settings-page` | `includes/Settings/` | `<Root>\Settings` | `tests/Settings/` | `<Root>\Tests\Settings` | `<Root>\Modules\Settings` |
 | `wp/user-role` | `includes/Roles/` | `<Root>\Roles` | `tests/Roles/` | `<Root>\Tests\Roles` | `<Root>\Modules\Roles` |
-| `wp/cli` | `includes/Cli/` | `<Root>\Cli` | `tests/Cli/` | `<Root>\Tests\Cli` | `<Root>\Modules\Cli` |
+| `wp/cli` | `includes/Cli/` | `<Root>\Cli` | `tests/Cli/` | `<Root>\Tests\Cli` | `<Root>\Modules\CLI` |
 | `wp/cron` | `includes/Cron/` | `<Root>\Cron` | `tests/Cron/` | `<Root>\Tests\Cron` | `<Root>\Modules\Cron` |
 | `wp/registrable` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp-api/speculation` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp-api/block-bindings` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp-api/script-module` | `includes/Services/` + `src/js/modules/` + `build/js/modules/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
 | `wp/block-interactive` | `includes/Blocks/` + `src/blocks/<slug>/` + `build/blocks/<slug>/` | `<Root>\Blocks` | `tests/Blocks/` | `<Root>\Tests\Blocks` | `<Root>\Modules\Blocks` |
-| `integration/vip-search` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | `<Root>\Modules\Services` |
-| `integration/vip-remote-request` | `includes/Services/` | `<Root>\Services` | `tests/Services/` | `<Root>\Tests\Services` | none - a service its callers instantiate |
-| `integration/vip-webhook` | `includes/Rest/` | `<Root>\Rest` | `tests/Rest/` | `<Root>\Tests\Rest` | `<Root>\Modules\Rest` - pass `--module_path` when the project names the file differently, e.g. `REST.php` |
 
 `utility/*` is absent from the table on purpose: those are `source: package`, so they have no source dir, no test dir and no module. Each returns one accessor snippet for `<base_path>/Helpers/Util.php` under anchor `// scaffold:utility/<slug>`. Never add a framework `Utils\*` class to a module or to `Main::CLASSES` — they implement neither `Registrable` nor `Shareable`, so the Loader would construct them with the wrong (or a missing) constructor argument.
 
@@ -108,9 +105,6 @@ Write a test-case checklist covering:
   - `wp/block-interactive`: `register_hooks()` defers to `init`, the block dir points at the build output (never the source tree), and registration no-ops before WP 6.5 or before a build. Do **not** assert the block is registered - the build output is gitignored, so that fails on a clean checkout. Also confirm `block.json` still declares `supports.interactivity`: without it core never processes the `data-wp-*` directives and the block silently does nothing.
   - `wp-api/block-bindings`: the source registers on `init` only when the API exists, `SOURCE_NAME` is a name core accepts (namespace prefix, lowercase alphanumerics and dashes), `WP_Block_Bindings_Registry` reports it registered, and `get_value()` returns `null` - not an empty string - when there is nothing to resolve. Context-dependent cases need a block type declaring the source's `uses_context`, since `WP_Block` exposes nothing else.
   - `wp-api/script-module`: both hooks bound only when the API exists, `MODULE_ID` follows core's `@vendor/name` import-map convention, string dependencies normalise to `[ 'id' => ... ]` form, and the enqueued module prints with a URL inside the build directory.
-  - `integration/vip-search`: hooks bound only when an ElasticPress backend is loaded (`EP_VERSION`), only the **main** query is changed from `pre_get_posts` (secondary queries opt in with `'ep_integrate' => true` where they are built), `should_offload()` picks only meta or taxonomy queries on the post type, term archive URLs included (their `post_type` is empty and their terms sit in the parsed `tax_query`, not the query var), the fallback action fires for a null result and never for posts the index returned, and `META_KEYS` join VIP's meta allow list in the format it arrived in. The fallback is the point: without query integration enabled for the environment, or under VIP search rate limiting, `ep_integrate` silently runs on MySQL.
-  - `integration/vip-remote-request`: `TIMEOUT` stays within 1-3 and `CACHE_TTL` at 300 or more, a successful body is served from cache without a second request, a failure is never cached, and the scaffolded timeout wins over a caller's. Mock with `pre_http_request`; do not hook `http_request_args` (a VIP restricted hook) or pass a literal timeout above 3, both of which fail `WordPress-VIP-Go`.
-  - `integration/vip-webhook`: the route accepts POST only, a delivery is refused until a secret is set, the signature is checked over the raw body (a changed body fails), a body that is neither a JSON object nor an array gets 400 and an oversized one 413, and a repeated delivery to the same webhook is acknowledged with 200 without being queued twice. Override `get_secret()` in an anonymous subclass rather than defining the real constant.
 
 The engine's shipped test file already covers **Integration** for a plain instance of the kind (e.g. `post_type_exists()` for `wp/cpt` ships written and passing, not as a stub) — list it to confirm coverage, not to write it. Your effort in §7 goes to **Happy path / Edge cases / Error paths**: brief-specific behaviour the engine can't know.
 
@@ -177,8 +171,8 @@ Frameworks per kind:
 
 | Kind | Framework |
 |---|---|
-| `wp/cpt`, `wp/taxonomy`, `wp/cron`, `wp/cli`, `wp/rest`, `wp/shortcode`, `wp/admin-page`, `wp/settings-page`, `wp/user-role`, `wp/registrable`, `wp-api/speculation`, `wp-api/block-bindings`, `wp-api/script-module`, `integration/vip-search`, `integration/vip-remote-request`, `integration/vip-webhook` | PHPUnit |
-| `wp/block-dynamic` | Jest (edit.js) + PHPUnit (render method) |
+| `wp/cpt`, `wp/taxonomy`, `wp/cron`, `wp/cli`, `wp/rest`, `wp/shortcode`, `wp/admin-page`, `wp/settings-page`, `wp/user-role`, `wp/registrable`, `wp-api/speculation`, `wp-api/block-bindings`, `wp-api/script-module` | PHPUnit |
+| `wp/block-dynamic` | Jest (edit.jsx) + PHPUnit (render method) |
 | `wp/block-interactive` | PHPUnit (registrar). The `view.js` store is not unit-tested: `@wordpress/interactivity` ships ESM only, which the `@wordpress/jest-preset-default` CJS setup cannot resolve. |
 | `ci/*` | actionlint + yaml-parse |
 | `utility/*` | none - no files written, so no stub to expand. Cover the calling code instead. |
@@ -231,6 +225,7 @@ Escalation report format: **what you tried, what you observed, what's blocking, 
 | `ENOSCAFFOLD` | Surface `available` list, suggest closest, ask. |
 | `EMISSINGINPUT` | Read `missingDetails`, run §2 discovery, retry with resolved values. |
 | `EBADSCAFFOLD` | Invalid manifest. Surface verbatim, do not retry. For an `origin: "remote"` scaffold this means the fetched manifest at its pinned ref is broken — surface it; do not try to repair another repo's scaffold. |
+| `EEXISTS` | Nothing was written. Ask for another slug, or whether to edit the existing files. Do not delete them. |
 | `EWRITEFAIL` | Surface path + errno. Do not retry. |
 | `ERENDERFAIL` | Scaffold author bug. Surface. |
 | `EFETCHFAIL` | Network/HTTP failure fetching an `origin: "remote"` scaffold's manifest or a template. Surface `url` + `statusCode`. If the payload sets `rateLimited`, tell the developer to set `WP_TOOLING_GITHUB_TOKEN` and stop. A timeout is transient — one retry is reasonable; a 404 means the source pin (`sources.json` repo/ref/path) or the owning repo's index is wrong — surface, do not retry. Never hand-write the artifact to work around a failed fetch (the engine owns it). |
