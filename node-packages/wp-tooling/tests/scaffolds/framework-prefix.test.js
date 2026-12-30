@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { prefixFramework } = require('../../src/scaffolds/framework-prefix');
 const { ScaffoldRegistry } = require('../../src/scaffolds/registry');
 
 const BASE = {
@@ -47,6 +48,14 @@ describe('scaffolds in a Strauss-prefixed project', () => {
 
 	it.each([
 		['the configured prefix', PREFIXED, 'Acme\\Blog\\Vendor\\'],
+		[
+			'a prefix that has a leading but no trailing backslash',
+			withStrauss({
+				namespace_prefix: '\\Acme\\Blog\\Vendor',
+				packages: ['rtcamp/wp-primitives'],
+			}),
+			'Acme\\Blog\\Vendor\\',
+		],
 		['no prefix without Strauss', BASE, ''],
 		[
 			'no prefix when Strauss skips wp-primitives',
@@ -76,5 +85,11 @@ describe('scaffolds in a Strauss-prefixed project', () => {
 		expect(ai.wiring[0].snippet).toContain(
 			'\\Acme\\Blog\\Vendor\\rtCamp\\WPPrimitives\\Utils\\Cache'
 		);
+	});
+
+	it('leaves names that already have the prefix alone', () => {
+		const code =
+			'use Acme\\Blog\\Vendor\\rtCamp\\WPPrimitives\\Utils\\Cache;';
+		expect(prefixFramework(code, PREFIXED)).toBe(code);
 	});
 });
