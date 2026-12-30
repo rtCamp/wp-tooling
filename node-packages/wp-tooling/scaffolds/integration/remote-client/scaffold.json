@@ -92,16 +92,19 @@
 		{
 			"key": "cache_ttl",
 			"description": "Seconds an answer is served from the cache before it is fetched again.",
+			"enum": ["300", "900", "1800", "3600", "21600", "43200"],
 			"default": "900"
 		},
 		{
 			"key": "stale_ttl",
-			"description": "Seconds an answer is kept to serve while the API is down. Must be longer than cache_ttl.",
+			"description": "Seconds an answer is kept to serve while the API is down. Every choice is longer than the longest cache_ttl.",
+			"enum": ["86400", "259200", "604800", "2592000"],
 			"default": "86400"
 		},
 		{
 			"key": "max_pause",
 			"description": "Longest pause, in seconds, that the API's Retry-After header may ask for.",
+			"enum": ["60", "300", "900", "3600"],
 			"default": "300"
 		}
 	],

@@ -258,15 +258,16 @@ class {{class}}Webhook implements Registrable {
 	}
 
 	/**
-	 * Read the shared secret.
+	 * Read the shared secret from an environment variable, or from a constant when that isn't set.
 	 *
 	 * @return string The secret, or an empty string when none is set.
 	 */
 	protected function get_secret(): string {
-		$secret = function_exists( 'vip_get_env_var' ) ? (string) vip_get_env_var( self::SECRET_NAME, '' ) : '';
+		// Without true, a visitor's request header could pose as a variable named HTTP_*.
+		$secret = (string) ( function_exists( 'vip_get_env_var' ) ? vip_get_env_var( static::SECRET_NAME, '' ) : getenv( static::SECRET_NAME, true ) );
 
-		if ( '' === $secret && defined( self::SECRET_NAME ) ) {
-			$secret = (string) constant( self::SECRET_NAME );
+		if ( '' === $secret && defined( static::SECRET_NAME ) ) {
+			$secret = (string) constant( static::SECRET_NAME );
 		}
 
 		return $secret;

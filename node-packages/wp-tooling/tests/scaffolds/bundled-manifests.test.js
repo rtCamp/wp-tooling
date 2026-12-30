@@ -503,6 +503,7 @@ describe('integration/* and wp/security-hardening', () => {
 		base_url: 'https://api.example.com',
 		auth: 'bearer',
 	};
+	const WEBHOOK = { name: 'orders', rest_namespace: 'acme' };
 
 	async function generate(id, inputs) {
 		const cwd = makeIncProject();
@@ -628,12 +629,13 @@ describe('integration/* and wp/security-hardening', () => {
 	it.each([
 		['integration/tag-manager', 'consent', 'none', TAG_MANAGER],
 		['integration/remote-client', 'auth', 'digest', REMOTE_CLIENT],
-		[
-			'integration/webhook',
-			'signature_encoding',
-			'base32',
-			{ name: 'orders', rest_namespace: 'acme' },
-		],
+		// These are written into PHP without quotes, so a typo would break the file.
+		['integration/remote-client', 'cache_ttl', '15m', REMOTE_CLIENT],
+		['integration/remote-client', 'stale_ttl', '1d', REMOTE_CLIENT],
+		['integration/remote-client', 'max_pause', '5m', REMOTE_CLIENT],
+		['integration/webhook', 'tolerance', '5m', WEBHOOK],
+		['integration/webhook', 'dedupe_ttl', '3d', WEBHOOK],
+		['integration/webhook', 'signature_encoding', 'base32', WEBHOOK],
 		['wp/security-hardening', 'csp_mode', 'strict', {}],
 	])('%s rejects an unknown %s', async (id, key, value, inputs) => {
 		await expect(

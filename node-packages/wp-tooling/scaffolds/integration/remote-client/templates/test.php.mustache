@@ -443,6 +443,27 @@ final class {{class}}Test extends WP_UnitTestCase {
 	}
 
 	/**
+	 * An environment variable wins over the constant of the same name.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		$client = new class() extends {{class}} {
+
+			public const AUTH        = 'bearer';
+			public const SECRET_NAME = 'PHP_OS_FAMILY';
+		};
+
+		putenv( 'PHP_OS_FAMILY=from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		$client->get( 'events' );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$this->assertSame( [ 'Authorization' => 'Bearer from-env' ], $this->requests[0]['headers'] );
+	}
+
+	/**
 	 * Without its secret, the client sends nothing.
 	 */
 	public function test_a_missing_secret_sends_nothing(): void {
@@ -552,6 +573,22 @@ final class {{class}}Test extends WP_UnitTestCase {
 		$this->assertWPError( $error );
 		$this->assertSame( 'remote_no_secret', $error->get_error_code() );
 		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * An environment variable wins over the constant of the same name.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		putenv( 'PHP_OS_FAMILY=from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		self::token_client()->get( 'events' );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$basic = 'Basic ' . base64_encode( PHP_VERSION . ':from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+		$this->assertSame( [ 'Authorization' => $basic ], $this->requests[0]['headers'] );
 	}
 
 	/**

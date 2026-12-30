@@ -115,6 +115,38 @@ final class {{class}}WebhookTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * The secret comes from a constant, unless an environment variable of the same name is set.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SECRET_NAME        = 'PHP_OS_FAMILY';
+			public const SIGNATURE_HEADER   = 'X-Signature';
+			public const SIGNATURE_PREFIX   = '';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = '{body}';
+			public const TIMESTAMP_HEADER   = '';
+		};
+
+		$request = $this->request( '{}', [ 'X-Signature' => hash_hmac( 'sha256', '{}', PHP_OS_FAMILY ) ] );
+
+		$this->assertTrue( $webhook->verify_signature( $request ) );
+
+		putenv( 'PHP_OS_FAMILY=' . self::SECRET ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		$old_secret = $webhook->verify_signature( $request );
+		$request->set_header( 'X-Signature', hash_hmac( 'sha256', '{}', self::SECRET ) );
+		$new_secret = $webhook->verify_signature( $request );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$this->assertFalse( $old_secret );
+		$this->assertTrue( $new_secret );
+	}
+
+	/**
 	 * GitHub's published example is accepted. The same signature on another body is not.
 	 *
 	 * @link https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries

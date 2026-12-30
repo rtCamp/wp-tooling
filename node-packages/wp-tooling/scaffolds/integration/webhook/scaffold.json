@@ -100,7 +100,13 @@
 		},
 		{
 			"key": "tolerance",
-			"description": "Whole seconds a signed timestamp may differ from the current time, in either direction. Only used with timestamp_header.",
+			"description": "Seconds a signed timestamp may differ from the current time, in either direction. Only used with timestamp_header.",
+			"enum": [
+				"60",
+				"300",
+				"600",
+				"900"
+			],
 			"default": "300"
 		},
 		{
@@ -117,7 +123,13 @@
 		},
 		{
 			"key": "dedupe_ttl",
-			"description": "Whole seconds a delivery is remembered, so a repeat of it is not handled again. Keep it at least as long as the sender retries, which is three days for Stripe, and at most 2592000 (30 days), the longest Memcached accepts.",
+			"description": "Seconds a delivery is remembered, so a repeat of it is not handled again. Keep it at least as long as the sender retries, which is three days for Stripe. The longest choice, 30 days, is also the longest Memcached accepts.",
+			"enum": [
+				"86400",
+				"259200",
+				"604800",
+				"2592000"
+			],
 			"default": "259200"
 		},
 		{
@@ -162,7 +174,7 @@
 			"target_file": "{{module_path}}",
 			"anchor": "// scaffold:wp/rest:classes",
 			"snippet_template": "\\{{namespace}}\\{{class}}Webhook::class,",
-			"description": "Add the class to the REST module so the framework Loader calls register_hooks(), which registers the route and the queued action. Edit the module file that exists, matching its case; if the project has none, scaffold it first via `wp-tooling add wp/module --name=Rest --kind=rest`. Every delivery is refused until the secret named by the SECRET_NAME constant is set, as an environment variable that vip_get_env_var() reads or as a constant in wp-config.php. Put the work in handle()."
+			"description": "Add the class to the REST module so the framework Loader calls register_hooks(), which registers the route and the queued action. Edit the module file that exists, matching its case; if the project has none, scaffold it first via `wp-tooling add wp/module --name=Rest --kind=rest`. Every delivery is refused until the secret named by the SECRET_NAME constant is set, as an environment variable or as a constant in wp-config.php. Put the work in handle()."
 		}
 	],
 	"tests": [

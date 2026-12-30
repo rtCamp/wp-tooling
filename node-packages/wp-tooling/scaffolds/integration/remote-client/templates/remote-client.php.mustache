@@ -492,15 +492,20 @@ class {{class}} {
 	}
 {{/token_url}}
 	/**
-	 * Read a secret from WordPress VIP's environment variables, or from a constant.
+	 * Read a secret from an environment variable, or from a constant when that isn't set.
 	 *
 	 * @param string $name Name of the environment variable or constant.
 	 * @return string The secret, or an empty string when it isn't set.
 	 */
 	private static function secret( string $name ): string {
-		$constant = defined( $name ) ? constant( $name ) : '';
+		// Without true, a visitor's request header could pose as a variable named HTTP_*.
+		$secret = (string) ( function_exists( 'vip_get_env_var' ) ? vip_get_env_var( $name, '' ) : getenv( $name, true ) );
 
-		return (string) ( function_exists( 'vip_get_env_var' ) ? vip_get_env_var( $name, $constant ) : $constant );
+		if ( '' === $secret && defined( $name ) ) {
+			$secret = (string) constant( $name );
+		}
+
+		return $secret;
 	}
 
 	/**
