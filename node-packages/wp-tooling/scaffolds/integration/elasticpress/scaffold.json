@@ -1,8 +1,8 @@
 {
-	"slug": "vip-search",
+	"slug": "elasticpress",
 	"category": "integration",
-	"name": "VIP Search query offload",
-	"description": "Adds a Registrable that sends heavy meta and taxonomy queries on one post type to VIP Search (or any ElasticPress backend) through the 'ep_integrate' query var. Adds the queried meta keys to VIP Search's post meta allow list, which indexes none by default, and fires an action whenever an offloaded query silently falls back to MySQL: integration not enabled for the environment, VIP search rate limiting, or an index error. No-ops when no ElasticPress backend is loaded.",
+	"name": "ElasticPress query offload",
+	"description": "Adds a Registrable that sends heavy meta and taxonomy queries on one post type to an ElasticPress index, on any host that runs ElasticPress, VIP Search included. Indexes the post type even when it isn't public, along with the meta keys and facet taxonomies you list. Fires an action when a query sent to the index falls back to MySQL, which otherwise happens silently. Does nothing while ElasticPress isn't loaded.",
 	"source": "template",
 	"wizard_step": "integrations",
 	"inputs": [
@@ -43,8 +43,30 @@
 		},
 		{
 			"key": "post_type",
-			"description": "Post type whose heavy queries are offloaded, written into the POST_TYPE constant.",
+			"description": "Post type whose heavy queries are offloaded, written into the POST_TYPE constant. It doesn't have to be public.",
 			"default": "post"
+		},
+		{
+			"key": "meta_keys",
+			"description": "Post meta keys your queries filter by, comma-separated, e.g. 'event_date, _event_venue'. Written into the META_KEYS constant. A main query that uses any other key stays on MySQL.",
+			"default": ""
+		},
+		{
+			"key": "meta_keys_list",
+			"description": "META_KEYS as a quoted list, derived from meta_keys.",
+			"discover_from": "input:meta_keys",
+			"transform": "neon-list"
+		},
+		{
+			"key": "facet_taxonomies",
+			"description": "Taxonomies to offer as facets (term counts next to the results), comma-separated, e.g. 'event_type'. Written into the FACET_TAXONOMIES constant. The facet code is left out when this is empty.",
+			"default": ""
+		},
+		{
+			"key": "facet_taxonomies_list",
+			"description": "FACET_TAXONOMIES as a quoted list, derived from facet_taxonomies.",
+			"discover_from": "input:facet_taxonomies",
+			"transform": "neon-list"
 		},
 		{
 			"key": "text_domain",
@@ -67,7 +89,7 @@
 	],
 	"files": [
 		{
-			"src": "templates/vip-search.php.mustache",
+			"src": "templates/elasticpress.php.mustache",
 			"dest": "{{base_path}}/{{class}}.php"
 		}
 	],

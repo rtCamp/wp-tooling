@@ -1,0 +1,293 @@
+<?php
+/**
+ * {{class}}: offload heavy {{post_type}} queries to ElasticPress.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ * @link https://10up.github.io/ElasticPress/
+ *
+ * @package {{namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{namespace}};
+
+use WP_Meta_Query;
+use WP_Post;
+use WP_Query;
+use WP_Tax_Query;
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Sends meta and taxonomy queries on one post type to the ElasticPress index.
+ *
+ * Works on any host that runs ElasticPress, VIP Search included, and does nothing without it.
+ *
+ * The main query is opted in here when should_offload() picks it. A secondary query opts in where
+ * it is built, with `new WP_Query( [ 'ep_integrate' => true, ... ] )`, because changing every query
+ * from pre_get_posts would move admin screens, widgets and feeds with it.
+ *
+ * The index holds only public taxonomies and what the constants below list. A filter on anything
+ * else matches nothing there. That is an empty result, not a fallback, so nothing reports it.
+ *
+ * Re-index after changing a constant. On multisite this works per site, and each site has its own
+ * index to rebuild.
+ */
+class {{class}} implements Registrable {
+
+	/**
+	 * Post type whose heavy queries are offloaded.
+	 *
+	 * @var string
+	 */
+	public const POST_TYPE = '{{post_type}}';
+
+	/**
+	 * Post meta keys the index must hold, e.g. [ 'event_date' ].
+	 *
+	 * @var string[]
+	 */
+	public const META_KEYS = {{#meta_keys_list}}[ {{meta_keys_list}} ]{{/meta_keys_list}}{{^meta_keys_list}}[]{{/meta_keys_list}};{{#facet_taxonomies_list}}
+
+	/**
+	 * Taxonomies offered as facets on the main queries should_offload() picks.
+	 *
+	 * Needs the Facets feature of ElasticPress, called Filters since version 5, whose blocks and
+	 * widgets show them.
+	 *
+	 * @var string[]
+	 */
+	public const FACET_TAXONOMIES = [ {{facet_taxonomies_list}} ];{{/facet_taxonomies_list}}
+
+	/**
+	 * Action fired with the WP_Query when a query sent to the index falls back to MySQL.
+	 *
+	 * Listen on this constant. report_fallback() fires the same name as a literal, so coding
+	 * standards can check its prefix.
+	 */
+	public const FALLBACK_ACTION = '{{hook_prefix}}_{{hook_name}}_search_fallback';
+
+	/**
+	 * Bind the hooks. Called by the framework Loader.
+	 *
+	 * Offloading runs late, so a filter that another callback adds to the main query is seen.
+	 */
+	public function register_hooks(): void {
+		add_action( 'pre_get_posts', [ $this, 'offload' ], 20 );
+		add_filter( 'posts_pre_query', [ $this, 'report_fallback' ], 20, 2 );
+		add_filter( 'ep_indexable_post_types', [ $this, 'index_post_type' ] );
+		add_filter( 'ep_prepare_meta_allowed_protected_keys', [ $this, 'index_meta_keys' ], 10, 2 );
+		add_filter( 'vip_search_post_meta_allow_list', [ $this, 'index_meta_keys' ], 10, 2 );{{#facet_taxonomies_list}}
+		add_filter( 'ep_sync_taxonomies', [ $this, 'index_facet_taxonomies' ], 10, 2 );
+		add_filter( 'ep_facet_include_taxonomies', [ $this, 'offer_facet_taxonomies' ] );{{/facet_taxonomies_list}}
+	}
+
+	/**
+	 * Whether the main query should be answered by the search index.
+	 *
+	 * Picks front-end queries on POST_TYPE that filter by meta or taxonomy, the shape MySQL handles
+	 * worst on large tables. That includes term archives: their URL fills the parsed tax_query, never
+	 * the tax_query query var. Narrow it to your own archives.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 * @return bool True to send the query to the index.
+	 */
+	public function should_offload( WP_Query $query ): bool {
+		if ( is_admin() || static::POST_TYPE !== $this->queried_post_type( $query ) || $this->uses_unindexed_meta( $query ) ) {
+			return false;
+		}
+
+		$filters_by_term = ! empty( $query->get( 'tax_query' ) )
+			|| ( $query->tax_query instanceof WP_Tax_Query && ! empty( $query->tax_query->queries ) );
+
+		return ! empty( $query->get( 'meta_query' ) ) || $filters_by_term;
+	}
+
+	/**
+	 * Send the main query to the index when should_offload() picks it.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 */
+	public function offload( WP_Query $query ): void {
+		if ( $this->has_backend() && $query->is_main_query() && $this->should_offload( $query ) ) {
+			$query->set( 'ep_integrate', true );
+		}
+	}
+
+	/**
+	 * Announce a query on POST_TYPE that was sent to the index and not answered by it.
+	 *
+	 * Runs after ElasticPress, which hands the index's posts to this filter on success. It leaves
+	 * them null when it skips the query (during a full re-index, or when the host limits search) and
+	 * when the index errors. MySQL runs the query next, so nobody would notice.
+	 *
+	 * @param array<int, \WP_Post|int>|null $posts Posts supplied so far, or null to let MySQL run the query.
+	 * @param \WP_Query                     $query The query about to run.
+	 * @return array<int, \WP_Post|int>|null The posts, untouched.
+	 */
+	public function report_fallback( $posts, WP_Query $query ) {
+		// ElasticPress reads ep_integrate the same way, so 1 and 'true' count too.
+		$sent_to_index = $this->has_backend() && filter_var( $query->get( 'ep_integrate' ), FILTER_VALIDATE_BOOLEAN );
+
+		if ( null === $posts && $sent_to_index && static::POST_TYPE === $this->queried_post_type( $query ) ) {
+			do_action( '{{hook_prefix}}_{{hook_name}}_search_fallback', $query );
+		}
+
+		return $posts;
+	}
+
+	/**
+	 * Index POST_TYPE even when it isn't public, which ElasticPress skips by default.
+	 *
+	 * @param mixed $post_types Indexed post types, as a name => name map.
+	 * @return mixed The map with POST_TYPE added. Anything but an array is returned untouched.
+	 */
+	public function index_post_type( mixed $post_types ): mixed {
+		return is_array( $post_types ) ? array_merge( $post_types, [ static::POST_TYPE => static::POST_TYPE ] ) : $post_types;
+	}
+
+	/**
+	 * Index META_KEYS on posts of POST_TYPE.
+	 *
+	 * ElasticPress 5 indexes only the keys it is told about, and VIP Search has its own allow list.
+	 * That list can arrive as a key => true map, and VIP drops entries that don't follow the format.
+	 *
+	 * @param mixed $keys Meta keys already allowed, or true for all of them.
+	 * @param mixed $post The post being indexed.
+	 * @return mixed The keys with META_KEYS added in the same format. Anything but an array is returned untouched.
+	 */
+	public function index_meta_keys( mixed $keys, mixed $post = null ): mixed {
+		if ( ! is_array( $keys ) || ! $post instanceof WP_Post || static::POST_TYPE !== $post->post_type ) {
+			return $keys;
+		}
+
+		if ( array_is_list( $keys ) ) {
+			return array_values( array_unique( array_merge( $keys, static::META_KEYS ) ) );
+		}
+
+		return array_merge( $keys, array_fill_keys( static::META_KEYS, true ) );
+	}{{#facet_taxonomies_list}}
+
+	/**
+	 * Index FACET_TAXONOMIES on posts of POST_TYPE, the ones that aren't public included.
+	 *
+	 * @param mixed $taxonomies Indexed taxonomies, as a list of WP_Taxonomy objects.
+	 * @param mixed $post       The post being indexed.
+	 * @return mixed The list with FACET_TAXONOMIES added. Anything but an array is returned untouched.
+	 */
+	public function index_facet_taxonomies( mixed $taxonomies, mixed $post = null ): mixed {
+		if ( ! is_array( $taxonomies ) || ! $post instanceof WP_Post || static::POST_TYPE !== $post->post_type ) {
+			return $taxonomies;
+		}
+
+		foreach ( $this->facet_taxonomies() as $taxonomy ) {
+			if ( ! in_array( $taxonomy, $taxonomies, true ) ) {
+				$taxonomies[] = $taxonomy;
+			}
+		}
+
+		return $taxonomies;
+	}
+
+	/**
+	 * Offer FACET_TAXONOMIES as facets when should_offload() picks the main query.
+	 *
+	 * ElasticPress 4, which VIP Search runs, sends every archive, search and blog page to the index as
+	 * soon as one taxonomy is a facet, so on other front-end requests the list stays as it was.
+	 * ElasticPress 5 sends them all by itself while its Filters feature is on. The editor and the
+	 * widget screen read the same list to fill their menus, so they always get these.
+	 *
+	 * @param mixed $taxonomies Facet taxonomies, keyed by name. The key becomes the indexed field name.
+	 * @return mixed The map with FACET_TAXONOMIES added. Anything but an array is returned untouched.
+	 */
+	public function offer_facet_taxonomies( mixed $taxonomies ): mixed {
+		$main_query = $GLOBALS['wp_the_query'] ?? null;
+		$is_editing = is_admin() || wp_is_serving_rest_request();
+		$offloaded  = $main_query instanceof WP_Query && $this->should_offload( $main_query );
+
+		return is_array( $taxonomies ) && ( $is_editing || $offloaded ) ? array_merge( $taxonomies, $this->facet_taxonomies() ) : $taxonomies;
+	}{{/facet_taxonomies_list}}
+
+	/**
+	 * Whether ElasticPress is loaded. VIP Search bundles it.
+	 *
+	 * Asked when a query runs, because this class can boot before ElasticPress does.
+	 */
+	protected function has_backend(): bool {
+		return defined( 'EP_VERSION' );
+	}
+
+	/**
+	 * Whether the query uses a meta key outside META_KEYS.
+	 *
+	 * The index doesn't hold that key, so it would answer with an empty page. MySQL still can.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 */
+	private function uses_unindexed_meta( WP_Query $query ): bool {
+		$meta_query = new WP_Meta_Query();
+		$meta_query->parse_query_vars( $query->query_vars );
+
+		$unindexed = false;
+		array_walk_recursive(
+			$meta_query->queries,
+			static function ( $value, $name ) use ( &$unindexed ): void {
+				$unindexed = $unindexed || ( 'key' === $name && ! in_array( $value, static::META_KEYS, true ) );
+			}
+		);
+
+		return $unindexed;
+	}
+
+	/**
+	 * The one post type the query fetches, or an empty string for several or any.
+	 *
+	 * An archive URL leaves post_type empty for WP_Query to fill in later, so this resolves it the
+	 * way WP_Query does.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 * @return string The post type, or an empty string.
+	 */
+	private function queried_post_type( WP_Query $query ): string {
+		$post_type = $query->get( 'post_type' );
+
+		if ( is_array( $post_type ) ) {
+			return 1 === count( $post_type ) ? (string) reset( $post_type ) : '';
+		}
+
+		if ( ! empty( $post_type ) ) {
+			return (string) $post_type;
+		}
+
+		if ( $query->is_search() ) {
+			return '';
+		}
+
+		if ( $query->is_tax() ) {
+			$taxonomies = $query->tax_query instanceof WP_Tax_Query ? array_keys( $query->tax_query->queried_terms ) : [];
+			$post_types = array_filter(
+				get_post_types( [ 'exclude_from_search' => false ] ),
+				static fn ( string $type ): bool => [] !== array_intersect( $taxonomies, get_object_taxonomies( $type ) )
+			);
+
+			return 1 === count( $post_types ) ? (string) reset( $post_types ) : '';
+		}
+
+		if ( $query->is_attachment() ) {
+			return 'attachment';
+		}
+
+		return $query->is_page() ? 'page' : 'post';
+	}{{#facet_taxonomies_list}}
+
+	/**
+	 * The FACET_TAXONOMIES that are registered.
+	 *
+	 * @return array<string, \WP_Taxonomy> Taxonomies keyed by name.
+	 */
+	private function facet_taxonomies(): array {
+		return array_intersect_key( get_taxonomies( [], 'objects' ), array_flip( static::FACET_TAXONOMIES ) );
+	}{{/facet_taxonomies_list}}
+}
