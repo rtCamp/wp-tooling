@@ -1,0 +1,121 @@
+{
+	"slug": "remote-client",
+	"category": "integration",
+	"name": "Remote API client",
+	"description": "Adds a client class for one external JSON API. get() caches answers and serves the last good copy while the API is down, and request() sends uncached calls such as writes. Calls that are safe to repeat are retried within a time budget, and a 429 or repeated failures pause the client. The credential comes from an environment variable or a constant. Supports bearer, basic, header and query credentials, and OAuth2 client credentials.",
+	"source": "template",
+	"wizard_step": "integrations",
+	"inputs": [
+		{
+			"key": "namespace",
+			"description": "PSR-4 namespace for the client class. Default 'Inc\\Services' matches the rtCamp skeleton.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Services"
+		},
+		{
+			"key": "base_path",
+			"description": "Directory for the client file. Default 'includes/Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Services"
+		},
+		{
+			"key": "tests_namespace",
+			"description": "PSR-4 namespace for the test class. Default 'Inc\\Tests\\Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Tests\\Services"
+		},
+		{
+			"key": "tests_path",
+			"description": "Directory for the test file. Default 'tests/Services'.",
+			"discover_from": "composer.json:autoload-dev.psr-4",
+			"default": "tests/Services"
+		},
+		{
+			"key": "name",
+			"description": "Name of the API, e.g. 'events' or 'crm-contacts'. Used to derive the class, the cache prefix and the secret's name.",
+			"required": true
+		},
+		{
+			"key": "class",
+			"description": "PascalCase class name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "pascal-case"
+		},
+		{
+			"key": "cache_prefix",
+			"description": "Prefix of the transients the client stores, derived from name. The rest of the key is a hash, so two clients never collide.",
+			"discover_from": "input:name",
+			"transform": "snake-case"
+		},
+		{
+			"key": "base_url",
+			"description": "URL every path is appended to, with its scheme and without a trailing slash, e.g. 'https://api.example.com/v2'.",
+			"required": true,
+			"transform": "php-escape"
+		},
+		{
+			"key": "auth",
+			"description": "How the API takes its credential: 'none', 'bearer' (Authorization: Bearer), 'basic' (HTTP Basic, with the secret set to 'user:password'), 'header' or 'query' (a header or query parameter named by auth_name).",
+			"enum": ["none", "bearer", "basic", "header", "query"],
+			"required": true
+		},
+		{
+			"key": "auth_name",
+			"description": "Name of the header or query parameter that carries the credential. Used when auth is 'header' or 'query'.",
+			"default": "X-API-Key",
+			"transform": "php-escape"
+		},
+		{
+			"key": "secret_prefix",
+			"description": "Prefix of the environment variable or constant holding the credential, derived from name. The client reads {secret_prefix}_API_SECRET, or {secret_prefix}_CLIENT_ID and {secret_prefix}_CLIENT_SECRET when token_url is set.",
+			"discover_from": "input:name",
+			"transform": "upper-snake-case"
+		},
+		{
+			"key": "token_url",
+			"description": "OAuth2 token endpoint. Set it, with auth=bearer, when the API wants a token from the client credentials grant instead of a fixed secret. Leave it empty to generate no token code.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "scope",
+			"description": "OAuth2 scope to ask for, when token_url is set. Leave it empty to send none.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "timeout",
+			"description": "Longest one attempt may take, in seconds. WordPress VIP's coding standards reject more than 3.",
+			"enum": ["1", "2", "3"],
+			"default": "3"
+		},
+		{
+			"key": "cache_ttl",
+			"description": "Seconds an answer is served from the cache before it is fetched again.",
+			"default": "900"
+		},
+		{
+			"key": "stale_ttl",
+			"description": "Seconds an answer is kept to serve while the API is down. Must be longer than cache_ttl.",
+			"default": "86400"
+		},
+		{
+			"key": "max_pause",
+			"description": "Longest pause, in seconds, that the API's Retry-After header may ask for.",
+			"default": "300"
+		}
+	],
+	"files": [
+		{
+			"src": "templates/remote-client.php.mustache",
+			"dest": "{{base_path}}/{{class}}.php"
+		}
+	],
+	"tests": [
+		{
+			"src": "templates/test.php.mustache",
+			"dest": "{{tests_path}}/{{class}}Test.php",
+			"framework": "phpunit"
+		}
+	]
+}

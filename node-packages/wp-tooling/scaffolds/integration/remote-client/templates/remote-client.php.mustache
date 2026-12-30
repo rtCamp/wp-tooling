@@ -1,0 +1,544 @@
+<?php
+/**
+ * {{class}}: client for one external JSON API.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://developer.wordpress.org/plugins/http-api/
+ *
+ * @package {{namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{namespace}};
+
+/**
+ * Calls one external JSON API without letting its problems reach the page.
+ *
+ * Reads through get() are cached, and the last good copy is served while the API is down. Calls
+ * through request() are not. After repeated failures, or a 429, the client pauses and sends nothing.
+ *
+ * Nothing has to be registered: ( new {{class}}() )->get( 'path', [ 'page' => 2 ] ).
+ *
+ * The cache and the pause are transients, so on multisite each site has its own. To share them
+ * across the network, use the get_, set_ and delete_site_transient() functions here instead.
+ */
+class {{class}} {
+
+	/**
+	 * Every path is appended to this URL.
+	 *
+	 * Core refuses internal hosts, and ports other than 80, 443 and 8080.
+	 */
+	public const BASE_URL = '{{base_url}}';
+
+	/**
+	 * How the API takes its credential.
+	 *
+	 * @var 'none'|'bearer'|'basic'|'header'|'query'
+	 */
+	public const AUTH = '{{auth}}';
+
+	/**
+	 * Header or query parameter that carries the credential.
+	 */
+	public const AUTH_NAME = '{{auth_name}}';
+{{^token_url}}
+	/**
+	 * Environment variable or constant holding the credential. 'basic' expects 'user:password'.
+	 */
+	public const SECRET_NAME = '{{secret_prefix}}_API_SECRET';
+{{/token_url}}{{#token_url}}
+	/**
+	 * Endpoint that exchanges the client ID and secret for a token.
+	 */
+	public const TOKEN_URL = '{{token_url}}';
+
+	/**
+	 * Scope to ask for. Empty asks for none.
+	 */
+	public const SCOPE = '{{scope}}';
+
+	/**
+	 * Environment variable or constant holding the client ID.
+	 */
+	public const CLIENT_ID_NAME = '{{secret_prefix}}_CLIENT_ID';
+
+	/**
+	 * Environment variable or constant holding the client secret.
+	 */
+	public const CLIENT_SECRET_NAME = '{{secret_prefix}}_CLIENT_SECRET';
+
+	/**
+	 * Seconds before its expiry that a token is replaced.
+	 */
+	public const TOKEN_MARGIN = 60;
+{{/token_url}}
+	/**
+	 * Longest one attempt may take, in seconds. WordPress VIP's standards accept no more than 3.
+	 */
+	public const TIMEOUT = {{timeout}};
+
+	/**
+	 * Seconds one call may take in a page request, retries included.
+	 */
+	public const BUDGET = 5;
+
+	/**
+	 * Seconds one call may take in WP-Cron and WP-CLI, retries included.
+	 */
+	public const BACKGROUND_BUDGET = 30;
+
+	/**
+	 * Seconds an answer is served from the cache before it is fetched again.
+	 */
+	public const CACHE_TTL = {{cache_ttl}};
+
+	/**
+	 * Seconds an answer is kept to serve while the API is down. Keep it longer than CACHE_TTL.
+	 */
+	public const STALE_TTL = {{stale_ttl}};
+
+	/**
+	 * Failures in a row that pause the client.
+	 */
+	public const FAILURE_LIMIT = 5;
+
+	/**
+	 * Seconds a pause lasts when the API doesn't say.
+	 */
+	public const PAUSE = 60;
+
+	/**
+	 * Longest pause, in seconds, that a Retry-After header may ask for.
+	 */
+	public const MAX_PAUSE = {{max_pause}};
+
+	/**
+	 * When the current call must be over.
+	 *
+	 * @var float
+	 */
+	private float $deadline = 0.0;
+
+	/**
+	 * Read from the API, through the cache.
+	 *
+	 * @param string               $path  Path below BASE_URL. Encode a part a visitor supplied with rawurlencode().
+	 * @param array<string, mixed> $query Query parameters.
+	 * @return array{status: int, data: mixed, stale: bool}|\WP_Error The answer, or an error when there is no copy to fall back on. 'stale' marks the last good copy of an API that is failing.
+	 */
+	public function get( string $path, array $query = [] ): array|\WP_Error {
+		$url    = self::url( $path, $query );
+		$record = get_transient( self::key( $url ) );
+
+		if ( is_array( $record ) && $this->now() < $record['fresh_until'] ) {
+			return $record['answer'];
+		}
+
+		$answer = $this->send( 'GET', $url );
+
+		if ( ! is_wp_error( $answer ) ) {
+			$record = [
+				'answer'      => $answer,
+				'fresh_until' => $this->now() + static::CACHE_TTL,
+			];
+			set_transient( self::key( $url ), $record, static::STALE_TTL );
+
+			return $answer;
+		}
+
+		// The API is up and says this no longer exists, so the copy is wrong rather than old.
+		if ( 'remote_http_error' === $answer->get_error_code() && in_array( $answer->get_error_data()['status'], [ 404, 410 ], true ) ) {
+			delete_transient( self::key( $url ) );
+
+			return $answer;
+		}
+
+		if ( is_array( $record ) ) {
+			return [
+				'status' => $record['answer']['status'],
+				'data'   => $record['answer']['data'],
+				'stale'  => true,
+			];
+		}
+
+		return $answer;
+	}
+
+	/**
+	 * Call the API without the cache. After a write, forget() the reads it changed.
+	 *
+	 * @param string               $method HTTP method.
+	 * @param string               $path   Path below BASE_URL.
+	 * @param array<string, mixed> $args   Arguments for wp_remote_request(), such as headers and body.
+	 * @return array{status: int, data: mixed, stale: bool}|\WP_Error The answer, or an error.
+	 */
+	public function request( string $method, string $path, array $args = [] ): array|\WP_Error {
+		return $this->send( strtoupper( $method ), self::url( $path ), $args );
+	}
+
+	/**
+	 * Drop the cached answer of one get() call.
+	 *
+	 * @param string               $path  Path given to get().
+	 * @param array<string, mixed> $query Query parameters given to get().
+	 */
+	public function forget( string $path, array $query = [] ): void {
+		delete_transient( self::key( self::url( $path, $query ) ) );
+	}
+
+	/**
+	 * Whether a 2xx answer reports an error in its body. Change it to match your API.
+	 *
+	 * @param mixed $data Decoded body.
+	 * @return bool True to treat the answer as an error.
+	 */
+	protected function is_error( mixed $data ): bool {
+		return is_array( $data ) && ! empty( $data['error'] );
+	}
+
+	/**
+	 * Add the credential to a request.
+	 *
+	 * @param string               $url  URL without the credential.
+	 * @param array<string, mixed> $args Arguments for wp_remote_request().
+	 * @return array{string, array<string, mixed>}|\WP_Error The URL and arguments to send, or an error when there is no credential.
+	 */
+	protected function authorize( string $url, array $args ): array|\WP_Error {
+		$secret = 'none' === static::AUTH ? '' : $this->credential();
+
+		if ( is_wp_error( $secret ) ) {
+			return $secret;
+		}
+
+		$headers = match ( static::AUTH ) {
+			'none', 'query' => [],
+			'bearer'        => [ 'Authorization' => 'Bearer ' . $secret ],
+			'basic'         => [ 'Authorization' => 'Basic ' . base64_encode( $secret ) ], // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+			'header'        => [ static::AUTH_NAME => $secret ],
+		};
+
+		$args['headers'] = $headers + ( $args['headers'] ?? [] );
+
+		return [ 'query' === static::AUTH ? self::with_query( $url, [ static::AUTH_NAME => $secret ] ) : $url, $args ];
+	}
+
+	/**
+	 * Current time. Tests move it.
+	 */
+	protected function now(): float {
+		return microtime( true );
+	}
+
+	/**
+	 * Wait before a retry. Tests skip it.
+	 *
+	 * @param int $seconds Seconds to wait.
+	 */
+	protected function wait( int $seconds ): void {
+		sleep( $seconds );
+	}
+
+	/**
+	 * Send one call, unless the client is paused.
+	 *
+	 * @param string               $method HTTP method, in upper case.
+	 * @param string               $url    URL without the credential.
+	 * @param array<string, mixed> $args   Arguments for wp_remote_request().
+	 * @return array{status: int, data: mixed, stale: bool}|\WP_Error The answer, or an error.
+	 */
+	private function send( string $method, string $url, array $args = [] ): array|\WP_Error {
+		if ( $this->is_paused() ) {
+			return new \WP_Error( 'remote_paused', 'The API was failing or asked for a break, so nothing was sent.' );
+		}
+
+		$this->deadline = $this->now() + ( self::is_background() ? static::BACKGROUND_BUDGET : static::BUDGET );
+
+		$request = $this->authorize( $url, $args );
+		$answer  = is_wp_error( $request ) ? $request : $this->attempt( $method, ...$request );
+{{#token_url}}
+		// The token was revoked before it expired, so try once more with a new one.
+		if ( is_wp_error( $answer ) && 'remote_http_error' === $answer->get_error_code() && [ 'status' => 401 ] === $answer->get_error_data() ) {
+			wp_cache_delete( self::key( 'token' ), 'remote_tokens' );
+
+			$request = $this->authorize( $url, $args );
+			$answer  = is_wp_error( $request ) ? $request : $this->attempt( $method, ...$request );
+		}
+{{/token_url}}
+		if ( is_wp_error( $answer ) ) {
+			return $answer;
+		}
+
+		if ( $this->is_error( $answer['data'] ) ) {
+			return new \WP_Error( 'remote_rejected', 'The API reported an error in its answer.', [ 'status' => $answer['status'] ] );
+		}
+
+		if ( $this->state()['failures'] > 0 ) {
+			delete_transient( self::key( 'state' ) );
+		}
+
+		return $answer;
+	}
+
+	/**
+	 * Send one request, and retry it when that is safe and there is time left.
+	 *
+	 * @param string               $method HTTP method, in upper case.
+	 * @param string               $url    URL to request.
+	 * @param array<string, mixed> $args   Arguments for wp_remote_request().
+	 * @return array{status: int, data: mixed, stale: bool}|\WP_Error The answer, or the last error.
+	 */
+	private function attempt( string $method, string $url, array $args ): array|\WP_Error {
+		$answer  = new \WP_Error( 'remote_out_of_time', 'There was no time left to call the API.' );
+		$retries = 0;
+
+		// Sending a POST or PATCH twice could do its work twice.
+		if ( in_array( $method, [ 'GET', 'HEAD', 'PUT', 'DELETE' ], true ) ) {
+			$retries = self::is_background() ? 2 : 1;
+		}
+
+		for ( $retry = 0; $retry <= $retries; $retry++ ) {
+			// A visitor is waiting for a page request, so only background work backs off.
+			if ( $retry > 0 && self::is_background() ) {
+				$this->wait( $retry );
+			}
+
+			$timeout = min( static::TIMEOUT, $this->deadline - $this->now() );
+
+			// The HTTP API rounds a timeout below one second up to one.
+			if ( $timeout < 1 ) {
+				break;
+			}
+
+			// These win over the caller's. A redirect could carry the credential to another host.
+			$response = self::transport(
+				$url,
+				[
+					'method'             => $method,
+					'blocking'           => true,
+					'timeout'            => $timeout,
+					'redirection'        => 0,
+					'reject_unsafe_urls' => true,
+				] + $args
+			);
+
+			$status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+			$answer = self::parse( $status, $response );
+
+			if ( 0 === $status || 429 === $status || $status >= 500 ) {
+				$this->record_failure( $status, $response );
+			}
+
+			if ( ! in_array( $status, [ 0, 502, 503, 504 ], true ) || $this->is_paused() ) {
+				break;
+			}
+		}
+
+		return $answer;
+	}
+
+	/**
+	 * Send one request through WordPress VIP's helper, or core where there is none.
+	 *
+	 * The helper ignores the timeout in $args, and stops calling a host that keeps timing out.
+	 *
+	 * @param string               $url  URL to request.
+	 * @param array<string, mixed> $args Arguments for wp_remote_request().
+	 * @return array<string, mixed>|\WP_Error The response.
+	 */
+	private static function transport( string $url, array $args ): array|\WP_Error {
+		if ( function_exists( 'vip_safe_wp_remote_request' ) ) {
+			return vip_safe_wp_remote_request( $url, '', static::FAILURE_LIMIT, $args['timeout'], static::PAUSE, $args );
+		}
+
+		return wp_remote_request( $url, $args );
+	}
+
+	/**
+	 * Turn a response into an answer. Errors never carry the URL, the headers or the body.
+	 *
+	 * @param int                            $status   HTTP status, or 0 when the API wasn't reached.
+	 * @param array<string, mixed>|\WP_Error $response The response.
+	 * @return array{status: int, data: mixed, stale: bool}|\WP_Error The answer, or an error.
+	 */
+	private static function parse( int $status, array|\WP_Error $response ): array|\WP_Error {
+		if ( 0 === $status ) {
+			return new \WP_Error( 'remote_unreachable', 'The API could not be reached.' );
+		}
+
+		if ( $status < 200 || $status > 299 ) {
+			return new \WP_Error( 'remote_http_error', sprintf( 'The API answered with status %d.', $status ), [ 'status' => $status ] );
+		}
+
+		$body = trim( wp_remote_retrieve_body( $response ) );
+		$data = json_decode( $body, true );
+
+		if ( '' !== $body && JSON_ERROR_NONE !== json_last_error() ) {
+			return new \WP_Error( 'remote_not_json', 'The API answered with something other than JSON.', [ 'status' => $status ] );
+		}
+
+		return [
+			'status' => $status,
+			'data'   => $data,
+			'stale'  => false,
+		];
+	}
+
+	/**
+	 * Count a failure of the API, and pause the client on a 429 or too many failures in a row.
+	 *
+	 * The count outlives the pause, so one more failure after it pauses again.
+	 *
+	 * @param int                            $status   HTTP status, or 0 when the API wasn't reached.
+	 * @param array<string, mixed>|\WP_Error $response The response.
+	 */
+	private function record_failure( int $status, array|\WP_Error $response ): void {
+		$state = $this->state();
+
+		$state['failures'] = 429 === $status ? static::FAILURE_LIMIT : $state['failures'] + 1;
+
+		if ( $state['failures'] >= static::FAILURE_LIMIT ) {
+			// Retry-After is a number of seconds or an HTTP date.
+			$after   = (string) current( (array) wp_remote_retrieve_header( $response, 'retry-after' ) );
+			$seconds = is_numeric( $after ) ? (int) $after : (int) strtotime( $after ) - (int) $this->now();
+
+			$state['paused_until'] = $this->now() + min( static::MAX_PAUSE, $seconds > 0 ? $seconds : static::PAUSE );
+		}
+
+		set_transient( self::key( 'state' ), $state, static::MAX_PAUSE + HOUR_IN_SECONDS );
+	}
+
+	/**
+	 * Whether the client is paused.
+	 */
+	private function is_paused(): bool {
+		return $this->now() < $this->state()['paused_until'];
+	}
+
+	/**
+	 * Failures in a row, and when the pause they caused ends.
+	 *
+	 * @return array{failures: int, paused_until: float}
+	 */
+	private function state(): array {
+		$state = get_transient( self::key( 'state' ) );
+
+		return [
+			'failures'     => (int) ( $state['failures'] ?? 0 ),
+			'paused_until' => (float) ( $state['paused_until'] ?? 0 ),
+		];
+	}
+{{^token_url}}
+	/**
+	 * Read the credential.
+	 *
+	 * @return string|\WP_Error The credential, or an error when it isn't set.
+	 */
+	private function credential(): string|\WP_Error {
+		$secret = self::secret( static::SECRET_NAME );
+
+		return '' !== $secret ? $secret : new \WP_Error( 'remote_no_secret', sprintf( 'Set %s to call the API.', static::SECRET_NAME ) );
+	}
+{{/token_url}}{{#token_url}}
+	/**
+	 * Get a token, from the object cache or in exchange for the client ID and secret.
+	 *
+	 * A token never goes in a transient, which can end up in the database. Without a persistent
+	 * object cache, each PHP request that calls the API therefore asks for a new one.
+	 *
+	 * @return string|\WP_Error The token, or an error when there is none.
+	 */
+	private function credential(): string|\WP_Error {
+		$token = wp_cache_get( self::key( 'token' ), 'remote_tokens' );
+
+		if ( is_string( $token ) ) {
+			return $token;
+		}
+
+		$id     = self::secret( static::CLIENT_ID_NAME );
+		$secret = self::secret( static::CLIENT_SECRET_NAME );
+
+		if ( '' === $id || '' === $secret ) {
+			return new \WP_Error( 'remote_no_secret', sprintf( 'Set %s and %s to call the API.', static::CLIENT_ID_NAME, static::CLIENT_SECRET_NAME ) );
+		}
+
+		// OAuth2 has servers accept the ID and secret this way. If yours doesn't, move them to the body.
+		$basic  = base64_encode( rawurlencode( $id ) . ':' . rawurlencode( $secret ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+		$answer = $this->attempt(
+			'POST',
+			static::TOKEN_URL,
+			[
+				'headers' => [ 'Authorization' => 'Basic ' . $basic ],
+				'body'    => array_filter(
+					[
+						'grant_type' => 'client_credentials',
+						'scope'      => static::SCOPE,
+					]
+				),
+			]
+		);
+
+		if ( is_wp_error( $answer ) || ! is_string( $answer['data']['access_token'] ?? null ) ) {
+			return new \WP_Error( 'remote_no_token', 'The API did not issue a token.', is_wp_error( $answer ) ? $answer->get_error_data() : [ 'status' => $answer['status'] ] );
+		}
+
+		$token = $answer['data']['access_token'];
+		$ttl   = max( 1, (int) ( $answer['data']['expires_in'] ?? 0 ) - static::TOKEN_MARGIN );
+		wp_cache_set( self::key( 'token' ), $token, 'remote_tokens', $ttl ); // phpcs:ignore WordPressVIPMinimum.Performance.LowExpiryCacheTime.CacheTimeUndetermined -- The API decides how long a token lasts.
+
+		return $token;
+	}
+{{/token_url}}
+	/**
+	 * Read a secret from WordPress VIP's environment variables, or from a constant.
+	 *
+	 * @param string $name Name of the environment variable or constant.
+	 * @return string The secret, or an empty string when it isn't set.
+	 */
+	private static function secret( string $name ): string {
+		$constant = defined( $name ) ? constant( $name ) : '';
+
+		return (string) ( function_exists( 'vip_get_env_var' ) ? vip_get_env_var( $name, $constant ) : $constant );
+	}
+
+	/**
+	 * Build the URL of a path. The slash after BASE_URL keeps every path on its host.
+	 *
+	 * @param string               $path  Path below BASE_URL.
+	 * @param array<string, mixed> $query Query parameters.
+	 * @return string The URL, without the credential.
+	 */
+	private static function url( string $path, array $query = [] ): string {
+		return self::with_query( static::BASE_URL . '/' . ltrim( $path, '/' ), $query );
+	}
+
+	/**
+	 * Append query parameters. Unlike add_query_arg(), it leaves the ones already there as they are.
+	 *
+	 * @param string               $url   URL to append to.
+	 * @param array<string, mixed> $query Query parameters.
+	 * @return string The URL.
+	 */
+	private static function with_query( string $url, array $query ): string {
+		return [] === $query ? $url : $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . http_build_query( $query, '', '&', PHP_QUERY_RFC3986 );
+	}
+
+	/**
+	 * Name a transient or cache entry. The class keeps two clients from sharing one.
+	 *
+	 * @param string $id What is stored. A URL is passed without its credential.
+	 * @return string The key.
+	 */
+	private static function key( string $id ): string {
+		return '{{cache_prefix}}_' . md5( static::class . $id );
+	}
+
+	/**
+	 * Whether nobody is waiting for this request.
+	 */
+	private static function is_background(): bool {
+		return wp_doing_cron() || ( defined( 'WP_CLI' ) && WP_CLI );
+	}
+}
