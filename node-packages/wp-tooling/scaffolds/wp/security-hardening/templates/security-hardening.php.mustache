@@ -1,0 +1,413 @@
+<?php
+/**
+ * {{class}}: security headers and protection against listing user accounts.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ * @link https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP
+ *
+ * @package {{namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{namespace}};
+
+use WP_REST_Request;
+use WP_Sitemaps_Provider;
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Sends security headers on the front end and the login page, and hides who has an account.
+ *
+ * A header that is already set is kept. PHP can't see headers added by nginx or a CDN, so one set there too is sent twice.
+ *
+ * These stay public:
+ * - '/author/<slug>/' archives. Without pretty permalinks they are '?author=' URLs, so they are blocked.
+ * - Author names in feeds, and the author's slug in the CSS classes of a comment.
+ * - An SEO plugin's own author sitemap.
+ *
+ * A headless front end that reads authors through '_embed' without logging in gets an error in their place.
+ */
+class {{class}} implements Registrable {
+
+	/**
+	 * Headers for the front end and the login page.
+	 *
+	 * A store locator needs geolocation=(self). 'payment' is left out, because denying it breaks Apple Pay and Google Pay.
+	 */
+	public const HEADERS = [
+		'X-Content-Type-Options' => 'nosniff',
+		'X-Frame-Options'        => 'SAMEORIGIN',
+		'Referrer-Policy'        => 'strict-origin-when-cross-origin',
+		'Permissions-Policy'     => 'camera=(), geolocation=(), microphone=()',
+	];{{#hsts}}
+
+	/**
+	 * Strict-Transport-Security value, sent only over HTTPS.
+	 *
+	 * A browser that has seen it refuses plain HTTP for a year, even after you remove the header.
+	 */
+	public const HSTS = 'max-age=31536000';{{/hsts}}
+
+	/**
+	 * 'report-only' blocks nothing and reports violations, 'enforce' blocks them, 'off' sends no policy.
+	 *
+	 * @var 'report-only'|'enforce'|'off'
+	 */
+	public const CSP_MODE = '{{csp_mode}}';
+
+	/**
+	 * Content Security Policy, as directive => sources. Add the hosts your site loads from.
+	 *
+	 * WordPress prints inline scripts and styles, so both are allowed, and an injected inline script still runs.
+	 * The policy does limit which hosts serve scripts, who can frame the site, and where forms post to.{{^report_uri}}
+	 *
+	 * Violations only reach the visitor's browser console. Add a 'report-uri' directive to collect them.{{/report_uri}}
+	 *
+	 * @var array<string, string>
+	 */
+	public const CSP_DIRECTIVES = [
+		'default-src'     => "'self'",
+		'script-src'      => "'self' 'unsafe-inline'",
+		'style-src'       => "'self' 'unsafe-inline'",
+		'img-src'         => "'self' data: https:",
+		'media-src'       => "'self' https:",
+		'font-src'        => "'self' data:",
+		'frame-src'       => "'self' https:",
+		'worker-src'      => "'self' blob:",
+		'object-src'      => "'none'",
+		'base-uri'        => "'self'",
+		'form-action'     => "'self'",
+		'frame-ancestors' => "'self'",{{#report_uri}}
+		'report-uri'      => '{{report_uri}}',{{/report_uri}}
+	];
+
+	/**
+	 * Capability that may see user accounts. Being logged in is not enough, since customers and subscribers are too.
+	 */
+	public const USERS_CAPABILITY = '{{users_capability}}';
+
+	/**
+	 * Register the hooks. Called by the framework Loader.
+	 */
+	public function register_hooks(): void {
+		add_filter( 'wp_headers', [ $this, 'add_headers' ], PHP_INT_MAX );
+		// The login page never runs the filter above. Core sends its own frame headers there at priority 10.
+		add_action( 'login_init', [ $this, 'send_login_headers' ], 11 );
+
+		add_filter( 'rest_request_before_callbacks', [ $this, 'block_user_routes' ], 10, 3 );
+		add_filter( 'wp_ability_permission_result', [ $this, 'block_users_ability' ], 10, 2 );
+		add_filter( 'request', [ $this, 'block_author_query' ] );
+		add_filter( 'wp_sitemaps_add_provider', [ $this, 'remove_users_sitemap' ], 10, 2 );
+		add_filter( 'oembed_response_data', [ $this, 'hide_oembed_author' ] );{{#disable_xmlrpc}}
+
+		// Jetpack and the WordPress mobile app need XML-RPC, so they stop working.
+		// 'xmlrpc_enabled' only covers methods that log in. Pingbacks need the second filter.
+		add_filter( 'xmlrpc_enabled', '__return_false', PHP_INT_MAX );
+		add_filter( 'xmlrpc_methods', '__return_empty_array', PHP_INT_MAX );
+		add_filter( 'wp_headers', [ $this, 'remove_pingback_header' ] );
+		remove_action( 'wp_head', 'rsd_link' );{{/disable_xmlrpc}}{{#generic_login_errors}}
+
+		add_filter( 'wp_login_errors', [ $this, 'hide_account_errors' ] );
+		// Core reports a failed application password at priority 90.
+		add_filter( 'rest_authentication_errors', [ $this, 'hide_account_errors' ], 91 );
+		add_action( 'lost_password', [ $this, 'hide_unknown_account' ] );{{/generic_login_errors}}
+	}
+
+	/**
+	 * Add the headers and the policy to a front-end response.
+	 *
+	 * Some wp-admin lists run this filter too, and the editor can't work with the policy.
+	 *
+	 * @param array<string, string> $headers Headers WordPress is about to send.
+	 * @return array<string, string> Headers with the missing ones added.
+	 */
+	public function add_headers( array $headers ): array {
+		if ( is_admin() ) {
+			return $headers;
+		}
+
+		return $headers + $this->missing_headers( $this->headers() + $this->csp_header(), $headers );
+	}
+
+	/**
+	 * Send the headers on the login page, without a policy, since login plugins load scripts from other hosts.
+	 */
+	public function send_login_headers(): void {
+		if ( headers_sent() ) {
+			return;
+		}
+
+		foreach ( $this->missing_headers( $this->headers() ) as $name => $value ) {
+			header( "{$name}: {$value}" );
+		}
+	}
+
+	/**
+	 * Refuse the REST users routes, except for a user's own account.
+	 *
+	 * Not on 'rest_pre_dispatch', where an error in a batch request ends in a fatal error.
+	 *
+	 * @param mixed                $response Result so far, a WP_Error when the request is already refused.
+	 * @param array<string, mixed> $handler  Matched route handler.
+	 * @param \WP_REST_Request     $request  Current request.
+	 * @return mixed The result, or an error when the user can't see accounts.
+	 */
+	public function block_user_routes( $response, $handler, WP_REST_Request $request ) {
+		if (
+			is_wp_error( $response )
+			// Core matches routes without case and accepts a newline at the end, and so does this pattern.
+			|| ! preg_match( '#^/wp/v2/users(?:/|$)#i', $request->get_route() )
+			|| ! $this->is_rest_request()
+			|| $this->can_see_users()
+			|| $this->is_own_account( $request )
+		) {
+			return $response;
+		}
+
+		return new \WP_Error(
+			'rest_user_cannot_view',
+			__( 'Sorry, you are not allowed to view users.', '{{text_domain}}' ),
+			[ 'status' => rest_authorization_required_code() ]
+		);
+	}
+
+	/**
+	 * Refuse the 'core/users-query' ability, which lets any logged-in user list authors over REST since WP 7.2.
+	 *
+	 * @param bool|\WP_Error $permission Result of the ability's own check.
+	 * @param string         $ability    Ability name.
+	 * @return bool|\WP_Error False when the user can't see accounts.
+	 */
+	public function block_users_ability( $permission, string $ability ) {
+		if ( 'core/users-query' !== $ability || ! $this->is_rest_request() || $this->can_see_users() ) {
+			return $permission;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Answer '?author=' with a 404, before core redirects it to the author's slug.
+	 *
+	 * '/author/<slug>/' arrives as 'author_name', so it keeps working.
+	 * REST requests use 'author' to filter posts by ID, which shows no name.
+	 *
+	 * @param array<string, mixed> $query_vars Query vars of the request.
+	 * @return array<string, mixed> The same query vars, or only a 404.
+	 */
+	public function block_author_query( array $query_vars ): array {
+		if (
+			empty( $query_vars['author'] )
+			|| ! empty( $query_vars['rest_route'] )
+			|| is_admin()
+			|| $this->can_see_users()
+		) {
+			return $query_vars;
+		}
+
+		return [ 'error' => '404' ];
+	}
+
+	/**
+	 * Drop the sitemap that lists every author.
+	 *
+	 * @param \WP_Sitemaps_Provider $provider Sitemap provider.
+	 * @param string                $name     Provider name.
+	 * @return \WP_Sitemaps_Provider|false False for the users provider.
+	 */
+	public function remove_users_sitemap( $provider, string $name ): WP_Sitemaps_Provider|false {
+		return 'users' === $name ? false : $provider;
+	}
+
+	/**
+	 * Name the site as the author in oEmbed responses, as core does for a post without one.
+	 *
+	 * This applies to everyone, because WordPress and other sites cache the response.
+	 *
+	 * @param array<string, mixed> $data oEmbed response data.
+	 * @return array<string, mixed> Data without the author.
+	 */
+	public function hide_oembed_author( array $data ): array {
+		$data['author_name'] = get_bloginfo( 'name' );
+		$data['author_url']  = get_home_url();
+
+		return $data;
+	}{{#disable_xmlrpc}}
+
+	/**
+	 * Stop advertising the XML-RPC endpoint on posts that accept pings.
+	 *
+	 * @param array<string, string> $headers Headers WordPress is about to send.
+	 * @return array<string, string> Headers without X-Pingback.
+	 */
+	public function remove_pingback_header( array $headers ): array {
+		unset( $headers['X-Pingback'] );
+
+		return $headers;
+	}{{/disable_xmlrpc}}{{#generic_login_errors}}
+
+	/**
+	 * Replace the errors that tell whether an account exists with one that doesn't.
+	 *
+	 * The code is always 'incorrect_password', because core fills in the username again only for that one.
+	 * Other errors, such as a lockout, stay as they are.
+	 *
+	 * An account can still be told by the response time, because core only checks a password when the account exists.
+	 * An open registration form also says when a username is taken.
+	 *
+	 * @param mixed $errors Login errors, or the result of REST authentication.
+	 * @return mixed The same value, with the errors about an account replaced.
+	 */
+	public function hide_account_errors( $errors ) {
+		if ( ! $errors instanceof \WP_Error ) {
+			return $errors;
+		}
+
+		$codes = array_intersect( $errors->get_error_codes(), [ 'invalid_username', 'invalid_email', 'incorrect_password' ] );
+
+		if ( ! $codes ) {
+			return $errors;
+		}
+
+		$data = $errors->get_error_data( reset( $codes ) );
+		array_map( [ $errors, 'remove' ], $codes );
+		$errors->add(
+			'incorrect_password',
+			__( '<strong>Error:</strong> The username, email address or password is incorrect.', '{{text_domain}}' ),
+			$data
+		);
+
+		return $errors;
+	}
+
+	/**
+	 * Send a lost password request for an unknown account to the 'check your email' page, like a known one.
+	 *
+	 * Somebody who mistypes their address sees no error either.
+	 * A failed email still shows an error, and only a known account gets that far.
+	 *
+	 * @param \WP_Error $errors Errors of the lost password request.
+	 */
+	public function hide_unknown_account( \WP_Error $errors ): void {
+		$unknown = array_intersect( $errors->get_error_codes(), [ 'invalid_email', 'invalidcombo' ] );
+		array_map( [ $errors, 'remove' ], $unknown );
+
+		// What is left, such as a failed captcha, is shown for every account.
+		if ( ! $unknown || $errors->has_errors() ) {
+			return;
+		}
+
+		// The same redirect as core, on the same raw value, so the two answers can't differ.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput -- wp_safe_redirect() sanitizes it, and core's form has no nonce.
+		wp_safe_redirect( ! empty( $_REQUEST['redirect_to'] ) ? $_REQUEST['redirect_to'] : 'wp-login.php?checkemail=confirm' );
+		exit;
+	}{{/generic_login_errors}}
+
+	/**
+	 * Whether the current user may see the accounts of others.
+	 */
+	private function can_see_users(): bool {
+		return current_user_can( static::USERS_CAPABILITY ); // phpcs:ignore WordPress.WP.Capabilities.Undetermined -- Set by the constant above.
+	}
+
+	/**
+	 * Whether WordPress is answering a REST request, so that rest_do_request() keeps working in your own code.
+	 */
+	protected function is_rest_request(): bool {
+		return wp_is_serving_rest_request();
+	}
+
+	/**
+	 * Whether the request is for the current user, which the profile screen and the editor's preferences need.
+	 *
+	 * Core reads 'id' and 'user_id' from the query string before the path, so '/users/5?id=1' returns user 1.
+	 *
+	 * @param \WP_REST_Request $request Request for a users route.
+	 */
+	private function is_own_account( WP_REST_Request $request ): bool {
+		if ( ! is_user_logged_in() || ! preg_match( '#^/wp/v2/users/(me|\d+)(?:/|$)#i', $request->get_route(), $matches ) ) {
+			return false;
+		}
+
+		$own_id = get_current_user_id();
+
+		foreach ( [ strtolower( $matches[1] ), $request['id'], $request['user_id'] ] as $target ) {
+			if ( ! in_array( $target, [ null, 'me', $own_id, (string) $own_id ], true ) ) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Headers that every page gets.
+	 *
+	 * @return array<string, string>
+	 */
+	private function headers(): array {
+		$headers = static::HEADERS;{{#hsts}}
+
+		if ( is_ssl() ) {
+			$headers['Strict-Transport-Security'] = static::HSTS;
+		}{{/hsts}}
+
+		// An oEmbed page exists to be framed by other sites.
+		if ( is_embed() ) {
+			unset( $headers['X-Frame-Options'] );
+		}
+
+		return $headers;
+	}
+
+	/**
+	 * Build the Content Security Policy header for the current mode.
+	 *
+	 * @return array<string, string> One header, or none when the policy is off.
+	 */
+	private function csp_header(): array {
+		if ( 'off' === static::CSP_MODE ) {
+			return [];
+		}
+
+		$directives = static::CSP_DIRECTIVES;
+
+		if ( is_embed() ) {
+			unset( $directives['frame-ancestors'] );
+		}
+
+		/**
+		 * Filters the Content Security Policy, for example to allow another host on one site of a network.
+		 *
+		 * @param array<string, string> $directives Directive => sources.
+		 */
+		$directives = apply_filters( '{{hook_prefix}}_csp_directives', $directives );
+
+		$policy = [];
+		foreach ( $directives as $directive => $sources ) {
+			$policy[] = trim( "{$directive} {$sources}" );
+		}
+
+		$name = 'enforce' === static::CSP_MODE ? 'Content-Security-Policy' : 'Content-Security-Policy-Report-Only';
+
+		return [ $name => implode( '; ', $policy ) ];
+	}
+
+	/**
+	 * Keep only the headers that nobody has set yet. Header names have no case.
+	 *
+	 * @param array<string, string> $headers Headers to add.
+	 * @param array<string, string> $pending Headers WordPress is about to send.
+	 * @return array<string, string> Headers that are missing.
+	 */
+	private function missing_headers( array $headers, array $pending = [] ): array {
+		foreach ( headers_list() as $line ) {
+			$pending[ explode( ':', $line )[0] ] = $line;
+		}
+
+		return array_diff_ukey( $headers, $pending, 'strcasecmp' );
+	}
+}

@@ -1,0 +1,648 @@
+<?php
+/**
+ * Tests for {{namespace}}\{{class}}.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ *
+ * @package {{tests_namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{tests_namespace}};
+
+use {{namespace}}\{{class}};
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_Sitemaps;
+use WP_UnitTestCase;
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Class {{class}}Test
+ *
+ * @covers \{{namespace}}\{{class}}
+ */
+final class {{class}}Test extends WP_UnitTestCase {
+
+	/**
+	 * Author with a published post, whom core shows to every visitor.
+	 */
+	private int $author_id;
+
+	/**
+	 * The author's published post.
+	 */
+	private int $post_id;
+
+	/**
+	 * Create an author whose account is public in core.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		// The project may boot this class already, with other settings than a test needs.
+		remove_all_filters( 'wp_headers' );
+		remove_all_filters( 'request' );
+
+		$this->author_id = self::factory()->user->create(
+			[
+				'role'          => 'author',
+				'user_login'    => 'jane-login',
+				'user_email'    => 'jane@example.org',
+				'user_pass'     => 'correct-password',
+				'user_nicename' => 'jane-slug',
+				'display_name'  => 'Jane Author',
+			]
+		);
+		$this->post_id   = self::factory()->post->create( [ 'post_author' => $this->author_id ] );
+	}
+
+	/**
+	 * Drop the admin screen and the HTTPS flag a test may have set.
+	 */
+	public function tear_down(): void {
+		unset( $GLOBALS['current_screen'], $_SERVER['HTTPS'] );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * The class is a Registrable, so the framework Loader boots it.
+	 */
+	public function test_implements_registrable(): void {
+		$this->assertInstanceOf( Registrable::class, new {{class}}() );
+	}
+
+	/**
+	 * A front-end page gets every header.
+	 */
+	public function test_front_end_page_gets_the_headers(): void {
+		( new {{class}}() )->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		foreach ( {{class}}::HEADERS as $name => $value ) {
+			$this->assertSame( $value, $headers[ $name ] ?? null );
+		}
+	}
+
+	/**
+	 * A 404 page gets the headers too.
+	 */
+	public function test_not_found_page_gets_the_headers(): void {
+		( new {{class}}() )->register_hooks();
+		$headers = $this->headers_of( home_url( '/?p=999999' ) );
+
+		$this->assertTrue( is_404() );
+		$this->assertSame( 'nosniff', $headers['X-Content-Type-Options'] ?? null );
+	}
+
+	/**
+	 * A header set by another plugin is kept, whatever its case.
+	 *
+	 * @dataProvider data_header_names
+	 *
+	 * @param string $name Name another plugin used.
+	 */
+	public function test_header_set_by_someone_else_is_kept( string $name ): void {
+		add_filter(
+			'wp_headers',
+			static fn ( array $headers ): array => $headers + [ $name => 'theirs' ]
+		);
+
+		$this->enforcing()->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+		$same    = array_filter(
+			$headers,
+			static fn ( string $header ): bool => 0 === strcasecmp( $header, $name ),
+			ARRAY_FILTER_USE_KEY
+		);
+
+		$this->assertSame( [ $name => 'theirs' ], $same );
+	}
+
+	/**
+	 * Header names in several spellings.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function data_header_names(): array {
+		return [
+			'as sent'    => [ 'X-Frame-Options' ],
+			'lower case' => [ 'x-frame-options' ],
+			'upper case' => [ 'REFERRER-POLICY' ],
+			'policy'     => [ 'content-security-policy' ],
+		];
+	}
+
+	/**
+	 * Lists in wp-admin run the same filter, and the editor can't work with the policy.
+	 */
+	public function test_wp_admin_gets_no_headers(): void {
+		set_current_screen( 'edit-post' );
+
+		$this->assertSame( [], $this->enforcing()->add_headers( [] ) );
+	}
+
+	/**
+	 * An oEmbed page can be framed by other sites, and keeps the other headers.
+	 */
+	public function test_embed_page_can_be_framed(): void {
+		$this->enforcing()->register_hooks();
+		$headers = $this->headers_of( home_url( "/?p={$this->post_id}&embed=true" ) );
+
+		$this->assertTrue( is_embed() );
+		$this->assertArrayNotHasKey( 'X-Frame-Options', $headers );
+		$this->assertStringNotContainsString( 'frame-ancestors', $headers['Content-Security-Policy'] );
+		$this->assertSame( 'nosniff', $headers['X-Content-Type-Options'] );
+	}
+
+	/**
+	 * Report-only sends a policy that blocks nothing.
+	 */
+	public function test_report_only_mode_sends_a_report_only_policy(): void {
+		$hardening = new class() extends {{class}} {
+
+			public const CSP_MODE = 'report-only';
+		};
+		$hardening->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		$this->assertStringContainsString( "default-src 'self'; ", $headers['Content-Security-Policy-Report-Only'] );
+		$this->assertArrayNotHasKey( 'Content-Security-Policy', $headers );
+	}
+
+	/**
+	 * Enforce sends a policy that blocks.
+	 */
+	public function test_enforce_mode_sends_an_enforced_policy(): void {
+		$this->enforcing()->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		$this->assertStringContainsString( "frame-ancestors 'self'", $headers['Content-Security-Policy'] );
+		$this->assertArrayNotHasKey( 'Content-Security-Policy-Report-Only', $headers );
+	}
+
+	/**
+	 * Off sends no policy.
+	 */
+	public function test_off_mode_sends_no_policy(): void {
+		$hardening = new class() extends {{class}} {
+
+			public const CSP_MODE = 'off';
+		};
+		$hardening->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		$this->assertArrayNotHasKey( 'Content-Security-Policy', $headers );
+		$this->assertArrayNotHasKey( 'Content-Security-Policy-Report-Only', $headers );
+	}
+
+	/**
+	 * A site can add its own host to the policy.
+	 */
+	public function test_policy_can_be_filtered(): void {
+		add_filter(
+			'{{hook_prefix}}_csp_directives',
+			static fn ( array $directives ): array => [ 'connect-src' => 'https://api.example.org' ] + $directives
+		);
+
+		$this->enforcing()->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		$this->assertStringContainsString( 'connect-src https://api.example.org', $headers['Content-Security-Policy'] );
+	}{{#report_uri}}
+
+	/**
+	 * Browsers are told where to report violations.
+	 */
+	public function test_policy_names_the_report_uri(): void {
+		$this->enforcing()->register_hooks();
+		$headers = $this->headers_of( home_url( '/' ) );
+
+		$this->assertStringContainsString( 'report-uri {{report_uri}}', $headers['Content-Security-Policy'] );
+	}{{/report_uri}}{{#hsts}}
+
+	/**
+	 * Strict-Transport-Security is only valid over HTTPS.
+	 */
+	public function test_hsts_is_sent_only_over_https(): void {
+		( new {{class}}() )->register_hooks();
+		$this->assertArrayNotHasKey( 'Strict-Transport-Security', $this->headers_of( home_url( '/' ) ) );
+
+		$_SERVER['HTTPS'] = 'on';
+
+		$this->assertSame(
+			{{class}}::HSTS,
+			$this->headers_of( home_url( '/' ) )['Strict-Transport-Security'] ?? null
+		);
+	}{{/hsts}}
+
+	/**
+	 * No spelling of a users route shows an account to a visitor.
+	 *
+	 * @dataProvider data_user_routes
+	 *
+	 * @param string $route Route, with %d for the author's ID.
+	 */
+	public function test_visitor_cannot_read_users_over_rest( string $route ): void {
+		$route = sprintf( $route, $this->author_id );
+
+		$this->in_rest_request()->register_hooks();
+		$response = $this->get( $route );
+
+		$this->assertNotSame( 200, $response->get_status() );
+		$this->assertStringNotContainsStringIgnoringCase( 'jane', (string) wp_json_encode( $response->get_data() ) );
+	}
+
+	/**
+	 * Spellings of the users routes. Core answers all but the one with a slash at the end.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function data_user_routes(): array {
+		return [
+			'list'                  => [ '/wp/v2/users' ],
+			'list, upper case'      => [ '/wp/v2/USERS' ],
+			'list, slash at end'    => [ '/wp/v2/users/' ],
+			'list, newline at end'  => [ "/wp/v2/users\n" ],
+			'one user'              => [ '/wp/v2/users/%d' ],
+			'one user, mixed case'  => [ '/WP/V2/users/%d' ],
+			'one user, newline end' => [ "/wp/v2/users/%d\n" ],
+		];
+	}
+
+	/**
+	 * A post embeds its author through an internal request, which is refused too.
+	 */
+	public function test_embedded_author_is_hidden(): void {
+		$this->in_rest_request()->register_hooks();
+
+		$response = $this->get( "/wp/v2/posts/{$this->post_id}" );
+		$data     = rest_get_server()->response_to_data( $response, [ 'author' ] );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'rest_user_cannot_view', $data['_embedded']['author'][0]['code'] );
+	}
+
+	/**
+	 * A subscriber is logged in, but can't list users or read another one.
+	 */
+	public function test_subscriber_cannot_read_other_users(): void {
+		$this->log_in_as( 'subscriber' );
+		$this->in_rest_request()->register_hooks();
+
+		$this->assertSame( 403, $this->get( '/wp/v2/users' )->get_status() );
+		$this->assertSame( 403, $this->get( "/wp/v2/users/{$this->author_id}" )->get_status() );
+	}
+
+	/**
+	 * The editor's author panel lists users.
+	 */
+	public function test_editor_can_read_users(): void {
+		$this->log_in_as( 'editor' );
+		$this->in_rest_request()->register_hooks();
+
+		$this->assertSame( 200, $this->get( '/wp/v2/users' )->get_status() );
+		$this->assertSame( 200, $this->get( "/wp/v2/users/{$this->author_id}" )->get_status() );
+	}
+
+	/**
+	 * A logged-in user reads their own account, and can't use that route to read another one.
+	 */
+	public function test_subscriber_can_read_only_their_own_account(): void {
+		$own_id = $this->log_in_as( 'subscriber' );
+		$this->in_rest_request()->register_hooks();
+
+		$this->assertSame( 200, $this->get( '/wp/v2/users/me' )->get_status() );
+		$this->assertSame( 200, $this->get( "/wp/v2/users/{$own_id}" )->get_status() );
+		// Core reads the ID from the query string first.
+		$this->assertSame( 403, $this->get( "/wp/v2/users/{$own_id}", [ 'id' => $this->author_id ] )->get_status() );
+	}
+
+	/**
+	 * A batch request comes back with the error in place, instead of a fatal error.
+	 */
+	public function test_batch_request_reports_the_error(): void {
+		$this->log_in_as( 'subscriber' );
+		$this->in_rest_request()->register_hooks();
+
+		$request = new WP_REST_Request( 'POST', '/batch/v1' );
+		$request->set_body_params(
+			[
+				'requests' => [
+					[
+						'method' => 'PUT',
+						'path'   => "/wp/v2/users/{$this->author_id}",
+						'body'   => [ 'description' => 'Changed' ],
+					],
+				],
+			]
+		);
+		$response = rest_get_server()->dispatch( $request );
+		$result   = $response->get_data()['responses'][0];
+
+		$this->assertSame( 207, $response->get_status() );
+		$this->assertSame( 403, $result['status'] );
+		$this->assertSame( 'rest_user_cannot_view', $result['body']['code'] );
+	}
+
+	/**
+	 * Code that reads users while a page loads keeps working for visitors.
+	 */
+	public function test_internal_rest_call_keeps_working(): void {
+		( new {{class}}() )->register_hooks();
+
+		$this->assertSame( 200, $this->get( "/wp/v2/users/{$this->author_id}" )->get_status() );
+	}
+
+	/**
+	 * The users ability of WP 7.2 follows the same rule as the users routes. Other abilities are left alone.
+	 */
+	public function test_users_ability_follows_the_capability(): void {
+		$hardening = $this->in_rest_request();
+
+		$this->log_in_as( 'subscriber' );
+		$this->assertFalse( $hardening->block_users_ability( true, 'core/users-query' ) );
+		$this->assertTrue( $hardening->block_users_ability( true, 'core/get-user-info' ) );
+
+		$this->log_in_as( 'editor' );
+		$this->assertTrue( $hardening->block_users_ability( true, 'core/users-query' ) );
+	}
+
+	/**
+	 * Every form of ?author= is a 404 for a visitor.
+	 *
+	 * @dataProvider data_author_queries
+	 *
+	 * @param string $query Query string, with %d for the author's ID.
+	 */
+	public function test_author_query_is_not_found( string $query ): void {
+		$this->in_rest_request()->register_hooks();
+
+		$this->go_to( home_url( '/?' . sprintf( $query, $this->author_id ) ) );
+
+		$this->assertTrue( is_404() );
+		$this->assertNull( redirect_canonical( null, false ) );
+	}
+
+	/**
+	 * Forms of ?author= that core accepts, or accepted in an earlier version.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function data_author_queries(): array {
+		return [
+			'number'       => [ 'author=%d' ],
+			'leading zero' => [ 'author=0%d' ],
+			'letter after' => [ 'author=%dx' ],
+			'array'        => [ 'author[]=%d' ],
+			'with a post'  => [ 'p=1&author=%d' ],
+		];
+	}
+
+	/**
+	 * An editor still opens ?author=.
+	 */
+	public function test_editor_can_open_an_author_query(): void {
+		$this->log_in_as( 'editor' );
+		$this->in_rest_request()->register_hooks();
+
+		$this->go_to( home_url( "/?author={$this->author_id}" ) );
+
+		$this->assertTrue( is_author() );
+	}
+
+	/**
+	 * The author archive with a slug stays public.
+	 */
+	public function test_pretty_author_archive_stays_public(): void {
+		$this->set_permalink_structure( '/%postname%/' );
+		( new {{class}}() )->register_hooks();
+
+		$this->go_to( get_author_posts_url( $this->author_id ) );
+
+		$this->assertTrue( is_author() );
+	}
+
+	/**
+	 * REST requests filter posts by author, and so does the posts list in wp-admin.
+	 */
+	public function test_author_filter_keeps_working_in_rest_and_wp_admin(): void {
+		$hardening = $this->in_rest_request();
+		$rest      = [
+			'author'     => '1',
+			'rest_route' => '/wp/v2/posts',
+		];
+
+		$this->assertSame( $rest, $hardening->block_author_query( $rest ) );
+
+		set_current_screen( 'edit-post' );
+		$this->assertSame( [ 'author' => '1' ], $hardening->block_author_query( [ 'author' => '1' ] ) );
+	}
+
+	/**
+	 * The sitemap index has posts, and no users.
+	 */
+	public function test_users_sitemap_is_gone(): void {
+		( new {{class}}() )->register_hooks();
+
+		$sitemaps = new WP_Sitemaps();
+		$sitemaps->register_sitemaps();
+
+		$this->assertArrayHasKey( 'posts', $sitemaps->registry->get_providers() );
+		$this->assertArrayNotHasKey( 'users', $sitemaps->registry->get_providers() );
+	}
+
+	/**
+	 * An oEmbed response names the site instead of the author.
+	 */
+	public function test_oembed_names_the_site(): void {
+		( new {{class}}() )->register_hooks();
+
+		$data = get_oembed_response_data( $this->post_id, 600 );
+
+		$this->assertIsArray( $data );
+		$this->assertSame( get_bloginfo( 'name' ), $data['author_name'] );
+		$this->assertSame( get_home_url(), $data['author_url'] );
+	}{{#disable_xmlrpc}}
+
+	/**
+	 * XML-RPC has no methods left, and nobody can log in through it.
+	 */
+	public function test_xmlrpc_is_off(): void {
+		require_once ABSPATH . WPINC . '/class-IXR.php';
+		require_once ABSPATH . WPINC . '/class-wp-xmlrpc-server.php';
+
+		( new {{class}}() )->register_hooks();
+		$server = new \wp_xmlrpc_server();
+
+		$this->assertSame( [], $server->methods );
+		$this->assertFalse( $server->login( 'jane-login', 'correct-password' ) );
+	}
+
+	/**
+	 * A post that accepts pings doesn't advertise the endpoint.
+	 */
+	public function test_xmlrpc_endpoint_is_not_advertised(): void {
+		( new {{class}}() )->register_hooks();
+		$headers = $this->headers_of( home_url( "/?p={$this->post_id}" ) );
+
+		$this->assertTrue( pings_open( $this->post_id ) );
+		$this->assertArrayNotHasKey( 'X-Pingback', $headers );
+		$this->assertFalse( has_action( 'wp_head', 'rsd_link' ) );
+	}{{/disable_xmlrpc}}{{#generic_login_errors}}
+
+	/**
+	 * A wrong password and an unknown account get the same answer on the login form.
+	 */
+	public function test_login_error_does_not_tell_whether_an_account_exists(): void {
+		$hardening = new {{class}}();
+		$known     = $hardening->hide_account_errors( wp_authenticate( 'jane-login', 'wrong' ) );
+
+		$this->assertSame( [ 'incorrect_password' ], $known->get_error_codes() );
+		$this->assertStringNotContainsString( 'jane', $known->get_error_message() );
+		$this->assertEquals( $known, $hardening->hide_account_errors( wp_authenticate( 'nobody', 'wrong' ) ) );
+		$this->assertEquals( $known, $hardening->hide_account_errors( wp_authenticate( 'nobody@example.org', 'wrong' ) ) );
+	}
+
+	/**
+	 * Other errors tell the user what to do, so they stay.
+	 */
+	public function test_other_login_errors_are_kept(): void {
+		$errors = ( new {{class}}() )->hide_account_errors( new \WP_Error( 'locked_out', 'Try again in 5 minutes.' ) );
+
+		$this->assertSame( [ 'Try again in 5 minutes.' ], $errors->get_error_messages() );
+	}
+
+	/**
+	 * A failed application password gets the same answer for a known and an unknown account.
+	 */
+	public function test_rest_login_error_does_not_tell_whether_an_account_exists(): void {
+		add_filter( 'application_password_is_api_request', '__return_true' );
+		add_filter( 'wp_is_application_passwords_available', '__return_true' );
+		\WP_Application_Passwords::create_new_application_password( $this->author_id, [ 'name' => 'Test' ] );
+		( new {{class}}() )->register_hooks();
+
+		wp_authenticate_application_password( null, 'jane-login', 'wrong' );
+		$known = rest_get_server()->check_authentication();
+		wp_authenticate_application_password( null, 'nobody', 'wrong' );
+		$unknown = rest_get_server()->check_authentication();
+		unset( $GLOBALS['wp_rest_application_password_status'] );
+
+		$this->assertInstanceOf( \WP_Error::class, $known );
+		$this->assertSame( 'incorrect_password', $known->get_error_code() );
+		$this->assertSame( [ 'status' => 401 ], $known->get_error_data() );
+		$this->assertEquals( $known, $unknown );
+	}
+
+	/**
+	 * An unknown account is sent to the page core shows after it emailed a known one.
+	 */
+	public function test_lost_password_does_not_tell_whether_an_account_exists(): void {
+		$location = '';
+		add_filter(
+			'wp_redirect',
+			static function ( string $url ) use ( &$location ): string {
+				$location = $url;
+				throw new \RuntimeException( 'Redirected' );
+			}
+		);
+
+		try {
+			( new {{class}}() )->hide_unknown_account( retrieve_password( 'nobody@example.org' ) );
+			$this->fail( 'An unknown account was not redirected.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'checkemail=confirm', $location );
+		}
+	}
+
+	/**
+	 * An error that isn't about an account, such as an expired link, still shows.
+	 */
+	public function test_other_lost_password_errors_are_kept(): void {
+		$errors = new \WP_Error( 'expiredkey', 'Your link has expired.' );
+
+		( new {{class}}() )->hide_unknown_account( $errors );
+
+		$this->assertSame( [ 'expiredkey' ], $errors->get_error_codes() );
+	}{{/generic_login_errors}}
+
+	/**
+	 * The class with an enforced policy, whatever mode was scaffolded.
+	 */
+	private function enforcing(): {{class}} {
+		return new class() extends {{class}} {
+
+			public const CSP_MODE = 'enforce';
+		};
+	}
+
+	/**
+	 * The class as it runs during a REST request, for a capability that core gives to editors.
+	 */
+	private function in_rest_request(): {{class}} {
+		return new class() extends {{class}} {
+
+			public const USERS_CAPABILITY = 'edit_posts';
+
+			/**
+			 * Tests can't define REST_REQUEST, because it would stay defined for every later test.
+			 */
+			protected function is_rest_request(): bool {
+				return true;
+			}
+		};
+	}
+
+	/**
+	 * Open a page and return the headers WordPress would send.
+	 *
+	 * @param string $url Page to open.
+	 * @return array<string, string> Header name => value.
+	 */
+	private function headers_of( string $url ): array {
+		$sent = [];
+		// Added last at the latest priority, so it sees what every other callback returned.
+		add_filter(
+			'wp_headers',
+			static function ( array $headers ) use ( &$sent ): array {
+				$sent = $headers;
+
+				return $headers;
+			},
+			PHP_INT_MAX
+		);
+
+		$this->go_to( $url );
+
+		return $sent;
+	}
+
+	/**
+	 * Send a GET request to the REST server.
+	 *
+	 * @param string               $route Route to request.
+	 * @param array<string, mixed> $query Query string parameters.
+	 */
+	private function get( string $route, array $query = [] ): WP_REST_Response {
+		$request = new WP_REST_Request( 'GET', $route );
+		$request->set_query_params( $query );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * Log in as a new user of a role.
+	 *
+	 * @param string $role Role name.
+	 */
+	private function log_in_as( string $role ): int {
+		$user_id = self::factory()->user->create( [ 'role' => $role ] );
+		wp_set_current_user( $user_id );
+
+		return $user_id;
+	}
+}
