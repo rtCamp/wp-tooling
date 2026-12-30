@@ -437,4 +437,4 @@ Copy the closest match, rename, adjust. Most scaffolds are 20-50 lines of JSON p
 
 If your new scaffold extends or uses a class from `rtcamp/wp-primitives` that does not yet exist, add the contract to [docs/wp-primitives-contract.md](wp-primitives-contract.md) and open an issue on `rtCamp/wp-primitives`. Do not ship a scaffold that references an unreleased class. It will break for consumers running `composer install`.
 
-Write framework references as `rtCamp\WPPrimitives\…`. In a project that prefixes `rtcamp/wp-primitives` with [Strauss](https://github.com/BrianHenryIE/strauss), the engine rewrites them in rendered `.php` files and in wiring snippets whose `target_file` is a `.php` file, to the namespace the project autoloads. It reads that namespace from the installed copy in Strauss's `target_directory` (default `vendor-prefixed`), and before `composer install` infers it from the Strauss config the way Strauss does.
+Write framework references as `rtCamp\WPPrimitives\…`. In a project that prefixes `rtcamp/wp-primitives` with [Strauss](https://github.com/BrianHenryIE/strauss), the engine adds the project's `namespace_prefix`.
