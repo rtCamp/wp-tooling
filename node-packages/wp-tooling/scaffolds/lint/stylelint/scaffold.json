@@ -11,8 +11,8 @@
 		}
 	],
 	"npm_dev_dependencies": {
-		"stylelint": "^17.14.1",
-		"@wordpress/stylelint-config": "^27.0.0",
+		"stylelint": "^18.1.0",
+		"@wordpress/stylelint-config": "^28.0.0",
 		"stylelint-scss": "^7.2.0",
 		"@rtcamp/stylelint-config": "^2.0.0"
 	},
