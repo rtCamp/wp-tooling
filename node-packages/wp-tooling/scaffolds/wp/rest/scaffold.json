@@ -2,7 +2,7 @@
 	"slug": "rest",
 	"category": "wp",
 	"name": "REST controller",
-	"description": "Adds a REST API controller extending AbstractRESTController from rtcamp/wp-primitives. The base extends WP_REST_Controller; the consumer's Rest module instantiates each controller via the Loader.",
+	"description": "Adds a REST API controller extending AbstractRESTController from rtcamp/wp-primitives. The base extends WP_REST_Controller; the consumer's REST module instantiates each controller via the Loader.",
 	"source": "template",
 	"inputs": [
 		{
@@ -59,10 +59,10 @@
 	],
 	"wiring": [
 		{
-			"target_file": "{{base_path}}/../Modules/Rest.php",
+			"target_file": "{{base_path}}/../Modules/REST.php",
 			"anchor": "// scaffold:wp/rest:classes",
 			"snippet_template": "\\{{namespace}}\\{{class}}Controller::class,",
-			"description": "Add the controller to the Rest module so the framework Loader registers its routes on rest_api_init. If the Rest module does not exist yet, scaffold it first via `wp-tooling add wp/module --name=Rest --kind=rest`."
+			"description": "Add the controller to the list in the REST module's `get_classes()` so the framework Loader registers its routes on rest_api_init. If the project already has a `Modules/Rest.php`, use that file instead. If it has neither, create `Modules/REST.php` on the shape of plugin-elementary's `inc/Modules/REST.php`: an `AbstractModule` whose `get_classes()` returns the controllers. Then add the module to the `CLASSES` list in `Main.php`."
 		}
 	],
 	"tests": [
