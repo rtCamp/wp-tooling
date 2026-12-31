@@ -47,6 +47,7 @@ const { createJournal, isTrash } = require('./journal');
 const {
 	writeIdentityFile,
 	readIdentityFile,
+	currentVersion,
 	IdentityFileError,
 	IDENTITY_FILE,
 } = require('./persist');
@@ -390,7 +391,7 @@ const setupSteps = (config, root, flags) => {
 				const start = identityFromName(c.name, config, {});
 				start.version =
 					flags.version ??
-					existing?.version ??
+					(existing && currentVersion(root, existing)) ??
 					config.version ??
 					DEFAULT_VERSION;
 

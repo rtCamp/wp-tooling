@@ -8,6 +8,7 @@
 'use strict';
 
 const fs = require('fs');
+const path = require('path');
 const { resolveWithin } = require('./transform');
 
 /** Name of the persisted identity file at the project root. */
@@ -81,6 +82,23 @@ const readIdentityFile = (root) => {
 };
 
 /**
+ * Prefers package.json because `release:bump` and `npm version` don't update `.wp-scaffold.json`.
+ *
+ * @param {string} root     - Project root.
+ * @param {Object} identity - Persisted identity.
+ * @return {string} Current project version.
+ */
+const currentVersion = (root, identity) => {
+	const pkgPath = path.join(root, 'package.json');
+	if (!fs.existsSync(pkgPath)) {
+		return identity.version;
+	}
+	return (
+		JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version ?? identity.version
+	);
+};
+
+/**
  * Read the persisted features map ({ key: bool }), or {} when absent.
  *
  * @param {string} root - Project root.
@@ -110,6 +128,7 @@ const writeFeatures = (root, featuresMap, ui, writeFile = fs.writeFileSync) => {
 module.exports = {
 	writeIdentityFile,
 	readIdentityFile,
+	currentVersion,
 	readFeatures,
 	writeFeatures,
 	IdentityFileError,
