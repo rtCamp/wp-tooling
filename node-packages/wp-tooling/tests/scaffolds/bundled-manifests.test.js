@@ -173,6 +173,18 @@ describe('wiring targetFile normalisation', () => {
 		expect(target).not.toContain('..');
 	});
 
+	it('emits a `..`-free targetFile for wp/rest', async () => {
+		const r = registry;
+		const result = await r.execute(
+			'wp/rest',
+			{ name: 'images', rest_namespace: 'acme' },
+			{ dryRun: true, cwd: makeTmpDir() }
+		);
+		const target = result.ai.wiring[0].targetFile;
+		expect(target).toBe('includes/Modules/REST.php');
+		expect(target).not.toContain('..');
+	});
+
 	it('emits a `..`-free targetFile for wp/module', async () => {
 		const r = registry;
 		const result = await r.execute(
