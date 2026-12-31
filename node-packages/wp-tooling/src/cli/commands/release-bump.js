@@ -59,7 +59,7 @@ function printUsage() {
 			'                              but do not modify them.',
 			'  --help, -h                  Print this help.',
 			'',
-			'Bumps the version in package.json, composer.json (if present),',
+			'Bumps the version in package.json, package-lock.json, composer.json (if present),',
 			"the plugin entry file's Version: header and any matching",
 			'<PREFIX>_VERSION constant. The prefix is derived from the plugin',
 			'slug, or taken from package.json `config.constantPrefix` when set.',
@@ -112,7 +112,8 @@ function runCli(argv) {
 
 module.exports = {
 	name: 'release:bump',
-	summary: 'Bump version in package.json, composer.json and plugin entry',
+	summary:
+		'Bump version in package.json, package-lock.json, composer.json and plugin entry',
 	run: runCli,
 	parseArgs,
 	printUsage,

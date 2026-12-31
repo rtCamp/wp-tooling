@@ -49,7 +49,7 @@ npx wp-tooling <command> --help                      # options for any command
 | `features` | Turn optional project features on or off, e.g. `--enable tailwind` |
 | `cache` | Manage the on-disk cache of remote scaffold templates |
 | `install-hooks` | Install the `commit-msg` and `pre-commit` git hooks |
-| `release:bump` | Bump the version in `package.json`, `composer.json` and the plugin or theme header |
+| `release:bump` | Bump the version in `package.json`, `package-lock.json`, `composer.json` and the plugin or theme header |
 | `release:changelog` | Finalise the `## Unreleased` section of `CHANGELOG.md` |
 | `release:zip` | Build a `.distignore`-aware `dist/<slug>-<version>.zip` |
 | `detect-changes` | Bucket the files a change touches, so CI runs only the jobs it needs |

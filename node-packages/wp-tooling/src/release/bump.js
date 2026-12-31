@@ -5,9 +5,10 @@
  * version in and rewrites each one consistently:
  *
  *   1. `package.json`              -- `version` field
- *   2. `composer.json` (optional)  -- `version` field, only if present
- *   3. Plugin entry `Version:`     -- WordPress plugin header
- *   4. Plugin entry `*_VERSION`    -- PHP constant (define or const)
+ *   2. `package-lock.json`         -- both project `version` fields, if present
+ *   3. `composer.json` (optional)  -- `version` field, only if present
+ *   4. Plugin entry `Version:`     -- WordPress plugin header
+ *   5. Plugin entry `*_VERSION`    -- PHP constant (define or const)
  *
  * The constant name is derived from the plugin slug
  * (`my-plugin` -> `MY_PLUGIN_VERSION`) by default, or read from
@@ -128,6 +129,9 @@ function rewriteJsonVersion(filePath, newVersion) {
 	const indent = detectJsonIndent(raw);
 	const trailingNewline = raw.endsWith('\n');
 	json.version = newVersion;
+	if (json.packages?.['']) {
+		json.packages[''].version = newVersion;
+	}
 	return JSON.stringify(json, null, indent) + (trailingNewline ? '\n' : '');
 }
 
@@ -220,6 +224,14 @@ function bump(options = {}) {
 	const newPackageJson = rewriteJsonVersion(ctx.packageJsonPath, newVersion);
 	if (newPackageJson !== null) {
 		writes.push({ path: ctx.packageJsonPath, contents: newPackageJson });
+	}
+
+	const lockPath = path.join(cwd, 'package-lock.json');
+	if (fs.existsSync(lockPath)) {
+		const newLock = rewriteJsonVersion(lockPath, newVersion);
+		if (newLock !== null) {
+			writes.push({ path: lockPath, contents: newLock });
+		}
 	}
 
 	if (ctx.composerJsonPath) {

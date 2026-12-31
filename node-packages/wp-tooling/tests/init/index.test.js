@@ -12,7 +12,14 @@ const ui = require('../../src/ui');
 const fs = require('fs');
 const path = require('path');
 const { run } = require('../../src/init');
-const { makeRoot, touch, capture, snapshot, tree } = require('./_helpers');
+const {
+	makeRoot,
+	touch,
+	capture,
+	snapshot,
+	tree,
+	packageLock,
+} = require('./_helpers');
 
 const config = {
 	kind: 'theme',
@@ -783,6 +790,74 @@ describe('setup identity transaction', () => {
 			expect(snapshot(root)).toEqual(before);
 		}
 	);
+
+	test('setup and --reinit change only the project name and version in package-lock.json', async () => {
+		const versioned = {
+			...config,
+			versionFiles: [{ path: 'package.json', kind: 'json' }],
+		};
+		const lock = () =>
+			fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8');
+		touch(
+			root,
+			'package.json',
+			'{"name":"starter-theme","version":"2.0.1"}'
+		);
+		touch(root, 'package-lock.json', packageLock('starter-theme', '2.0.1'));
+
+		await capture(() =>
+			run(versioned, { root, argv: ['--yes', '--name=Acme Blog'] })
+		);
+		expect(lock()).toBe(packageLock('acme-blog', '1.0.0'));
+
+		await capture(() =>
+			run(versioned, {
+				root,
+				argv: [
+					'--yes',
+					'--reinit',
+					'--name=Cedar Shop',
+					'--version=3.0.0',
+				],
+			})
+		);
+		expect(lock()).toBe(packageLock('cedar-shop', '3.0.0'));
+	});
+
+	test('setup updates a package-lock.json that has no packages entry', async () => {
+		const lock = (name, version) =>
+			`${JSON.stringify(
+				{
+					name,
+					version,
+					lockfileVersion: 1,
+					dependencies: {
+						'starter-theme-icons': { version: '1.0.0' },
+					},
+				},
+				null,
+				2
+			)}\n`;
+		touch(
+			root,
+			'package.json',
+			'{"name":"starter-theme","version":"2.0.1"}'
+		);
+		touch(root, 'package-lock.json', lock('starter-theme', '2.0.1'));
+
+		await capture(() =>
+			run(
+				{
+					...config,
+					versionFiles: [{ path: 'package.json', kind: 'json' }],
+				},
+				{ root, argv: ['--yes', '--name=Acme Blog'] }
+			)
+		);
+		expect(
+			fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')
+		).toBe(lock('acme-blog', '1.0.0'));
+	});
 });
 
 describe('first-setup cleanup moves and key removals', () => {
