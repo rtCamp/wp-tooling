@@ -823,6 +823,41 @@ describe('setup identity transaction', () => {
 		);
 		expect(lock()).toBe(packageLock('cedar-shop', '3.0.0'));
 	});
+
+	test('setup updates a package-lock.json that has no packages entry', async () => {
+		const lock = (name, version) =>
+			`${JSON.stringify(
+				{
+					name,
+					version,
+					lockfileVersion: 1,
+					dependencies: {
+						'starter-theme-icons': { version: '1.0.0' },
+					},
+				},
+				null,
+				2
+			)}\n`;
+		touch(
+			root,
+			'package.json',
+			'{"name":"starter-theme","version":"2.0.1"}'
+		);
+		touch(root, 'package-lock.json', lock('starter-theme', '2.0.1'));
+
+		await capture(() =>
+			run(
+				{
+					...config,
+					versionFiles: [{ path: 'package.json', kind: 'json' }],
+				},
+				{ root, argv: ['--yes', '--name=Acme Blog'] }
+			)
+		);
+		expect(
+			fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')
+		).toBe(lock('acme-blog', '1.0.0'));
+	});
 });
 
 describe('first-setup cleanup moves and key removals', () => {
