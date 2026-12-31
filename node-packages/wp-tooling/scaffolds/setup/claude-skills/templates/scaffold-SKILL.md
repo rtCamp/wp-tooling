@@ -68,7 +68,7 @@ Files group by **kind**, never by feature. `<Root>` = project's autoload root (e
 | `wp/cpt` | `includes/PostTypes/` | `<Root>\PostTypes` | `tests/PostTypes/` | `<Root>\Tests\PostTypes` | `<Root>\Modules\PostTypes` |
 | `wp/taxonomy` | `includes/Taxonomies/` | `<Root>\Taxonomies` | `tests/Taxonomies/` | `<Root>\Tests\Taxonomies` | `<Root>\Modules\Taxonomies` |
 | `wp/block-dynamic` | `includes/Blocks/` + `src/blocks/<slug>/` + `build/blocks/<slug>/` | `<Root>\Blocks` | `tests/Blocks/` | `<Root>\Tests\Blocks` | `<Root>\Modules\Blocks` |
-| `wp/rest` | `includes/Rest/` | `<Root>\Rest` | `tests/Rest/` | `<Root>\Tests\Rest` | `<Root>\Modules\Rest` |
+| `wp/rest` | `includes/Rest/` | `<Root>\Rest` | `tests/Rest/` | `<Root>\Tests\Rest` | `<Root>\Modules\REST` |
 | `wp/shortcode` | `includes/Shortcodes/` | `<Root>\Shortcodes` | `tests/Shortcodes/` | `<Root>\Tests\Shortcodes` | `<Root>\Modules\Shortcodes` |
 | `wp/admin-page` | `includes/Admin/` | `<Root>\Admin` | `tests/Admin/` | `<Root>\Tests\Admin` | `<Root>\Modules\Admin` |
 | `wp/settings-page` | `includes/Settings/` | `<Root>\Settings` | `tests/Settings/` | `<Root>\Tests\Settings` | `<Root>\Modules\Settings` |
