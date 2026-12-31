@@ -272,6 +272,20 @@ describe('interactive identity editor', () => {
 		});
 		expect(original.textDomain).toBe('acme-blog');
 	});
+	test('project details show the version in package.json', async () => {
+		const root = makeRoot();
+		try {
+			touch(root, 'package.json', '{"version":"1.1.0"}');
+			const ui = makeUi(['Cancel']);
+			await editDetailsFlow(config, root, original, ui);
+			expect(ui.table).toHaveBeenCalledWith(
+				expect.objectContaining({ Version: '1.1.0' }),
+				expect.anything()
+			);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
 	test.each([
 		['cancel the editor', ['Name', 'Cancel'], ['Cedar Blog']],
 		['confirm without edits', ['Confirm'], []],

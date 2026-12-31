@@ -168,6 +168,36 @@ describe('setup sequencing and reinitialization', () => {
 		});
 	});
 
+	test('reinit keeps a version changed since setup unless --version is passed', async () => {
+		const versioned = {
+			...config,
+			versionFiles: [{ path: 'package.json', kind: 'json' }],
+		};
+		const versions = () =>
+			['package.json', '.wp-scaffold.json'].map(
+				(file) =>
+					JSON.parse(fs.readFileSync(path.join(root, file))).version
+			);
+		const init = (...flags) =>
+			capture(() =>
+				run(versioned, {
+					root,
+					argv: ['--yes', '--name=Acme Blog', ...flags],
+				})
+			);
+
+		touch(root, 'package.json', '{"version":"2.0.1"}');
+		await init();
+		expect(versions()).toEqual(['1.0.0', '1.0.0']);
+
+		touch(root, 'package.json', '{"version":"1.1.0"}');
+		await init('--reinit');
+		expect(versions()).toEqual(['1.1.0', '1.1.0']);
+
+		await init('--reinit', '--version=3.0.0');
+		expect(versions()).toEqual(['3.0.0', '3.0.0']);
+	});
+
 	test('mutating reinit refuses corrupt identity without modifying files', async () => {
 		touch(root, '.wp-scaffold.json', '{broken');
 		const before = snapshot(root);
