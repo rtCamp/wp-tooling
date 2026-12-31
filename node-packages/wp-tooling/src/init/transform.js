@@ -508,7 +508,9 @@ const syncPackageLock = (root, writeFile) => {
 	const raw = fs.readFileSync(lockPath, 'utf8');
 	const lock = JSON.parse(raw);
 	Object.assign(lock, { name, version });
-	Object.assign(lock.packages[''], { name, version });
+	if (lock.packages?.['']) {
+		Object.assign(lock.packages[''], { name, version });
+	}
 
 	const indent = raw.match(/^[ \t]+/m)?.[0];
 	writeFile(lockPath, `${JSON.stringify(lock, null, indent)}\n`, 'utf8');
