@@ -488,6 +488,32 @@ const applyVersion = (
 	});
 };
 
+/**
+ * Copy the project name and version into package-lock.json. Search and replace
+ * skips that file because it could rename dependencies.
+ *
+ * @param {string}                                                 root      - Project root.
+ * @param {(file: string, data: string, encoding: string) => void} writeFile - Journaled synchronous writer.
+ * @return {void}
+ */
+const syncPackageLock = (root, writeFile) => {
+	const lockPath = path.join(root, 'package-lock.json');
+	if (!fs.existsSync(lockPath)) {
+		return;
+	}
+
+	const { name, version } = JSON.parse(
+		fs.readFileSync(path.join(root, 'package.json'), 'utf8')
+	);
+	const raw = fs.readFileSync(lockPath, 'utf8');
+	const lock = JSON.parse(raw);
+	Object.assign(lock, { name, version });
+	Object.assign(lock.packages[''], { name, version });
+
+	const indent = raw.match(/^[ \t]+/m)?.[0];
+	writeFile(lockPath, `${JSON.stringify(lock, null, indent)}\n`, 'utf8');
+};
+
 module.exports = {
 	withFileRollback,
 	validateRelativePath,
@@ -499,6 +525,7 @@ module.exports = {
 	replaceInFiles,
 	renameFiles,
 	applyVersion,
+	syncPackageLock,
 	BINARY_EXTENSIONS,
 	DEFAULT_IGNORE,
 	PHP_RESERVED_WORDS,

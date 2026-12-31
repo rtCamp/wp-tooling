@@ -42,6 +42,7 @@ const {
 	replaceInFiles,
 	executeRenames,
 	applyVersion,
+	syncPackageLock,
 } = require('./transform');
 const { createJournal, isTrash } = require('./journal');
 const {
@@ -478,6 +479,7 @@ const setupSteps = (config, root, flags) => {
 							: spec.path,
 				}));
 				applyVersion(root, files, c.version, ui, writeFile);
+				syncPackageLock(root, writeFile);
 				ui.success(
 					`Updated ${changed} file(s), renamed ${renamed} file(s)`
 				);

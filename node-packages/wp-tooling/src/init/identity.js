@@ -14,6 +14,7 @@ const {
 	replaceInFiles,
 	executeRenames,
 	applyVersion,
+	syncPackageLock,
 	PHP_RESERVED_WORDS,
 } = require('./transform');
 const {
@@ -491,6 +492,7 @@ const applyIdentityEdit = (config, root, oldId, newId, ui) => {
 			}));
 			applyVersion(root, versionFiles, newId.version, ui, writeFile);
 		}
+		syncPackageLock(root, writeFile);
 
 		writeIdentityFile(
 			root,
