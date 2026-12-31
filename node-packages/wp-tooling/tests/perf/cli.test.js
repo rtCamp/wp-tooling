@@ -28,6 +28,7 @@ const GOOD_METRICS = {
 		TTFB: { value: 100, rating: 'good' },
 	},
 	attribution: { lcpElement: null, clsSources: [], inpTarget: null },
+	notes: [],
 };
 
 const GOOD_LHR = {
@@ -273,6 +274,7 @@ describe('perf runCli', () => {
 				LCP: { value: 5000, rating: 'poor' },
 			},
 			attribution: GOOD_METRICS.attribution,
+			notes: [],
 		});
 		const code = await runCli([
 			'--config',
@@ -319,6 +321,7 @@ describe('perf runCli', () => {
 		collectVitalsModule.collectVitals.mockResolvedValue({
 			metrics: { LCP: null, CLS: null, INP: null, FCP: null, TTFB: null },
 			attribution: { lcpElement: null, clsSources: [], inpTarget: null },
+			notes: [],
 		});
 		const code = await runCli([
 			'--config',

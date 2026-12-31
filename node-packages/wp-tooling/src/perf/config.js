@@ -8,7 +8,8 @@
  * `wp-tooling perf --url <url>` against every layer's built-in defaults.
  * Repeatable `--url` values REPLACE the config's `urls[]` entirely; every
  * other section (webVitals, lighthouse, server, thresholds) still comes
- * from the config when one is present. Read-only — never mutates the
+ * from the config when one is present. A library caller can pass a config
+ * object instead, and then no file is read. Read-only — never mutates the
  * config.
  */
 
@@ -28,6 +29,11 @@ const DEFAULTS = {
 		settleMs: 3000,
 		timeoutMs: 30000,
 		chromeArgs: ['--no-sandbox'],
+		runs: 1,
+		cpuSlowdown: 1,
+		viewport: null,
+		click: '',
+		details: false,
 	},
 	lighthouse: {
 		enabled: true,
@@ -59,6 +65,12 @@ const DEFAULTS = {
 const CWV_MODES = ['poor', 'needs-improvement', 'never'];
 
 /**
+ * @param {unknown} value Value to check.
+ * @return {boolean} True for 1, 2, 3 and up.
+ */
+const isPositiveInteger = (value) => Number.isInteger(value) && value > 0;
+
+/**
  * Describe why a section field's value is invalid, judged against the type of
  * its built-in default. Unknown keys are not checked — they are never read.
  *
@@ -74,6 +86,20 @@ function fieldProblem(key, value, def) {
 			value.every((v) => typeof v === 'string' && v.length > 0)
 			? null
 			: 'a non-empty array of strings';
+	}
+	if (key === 'runs') {
+		return isPositiveInteger(value) ? null : 'a positive integer';
+	}
+	if (key === 'cpuSlowdown') {
+		return Number.isFinite(value) && value >= 1
+			? null
+			: 'a number of 1 or more';
+	}
+	if (key === 'viewport') {
+		return value === null ||
+			(isPositiveInteger(value.width) && isPositiveInteger(value.height))
+			? null
+			: 'null, or an object with a positive integer "width" and "height"';
 	}
 	if (typeof def === 'number') {
 		return Number.isFinite(value) && value >= 0
@@ -94,7 +120,7 @@ function fieldProblem(key, value, def) {
  * as a degraded layer instead of a config error.
  *
  * @param {unknown} raw        Parsed config.
- * @param {string}  configPath Config path, for the error message.
+ * @param {string}  configPath Config path, or "the config option", for the error message.
  * @throws {RunnerError} `EBADCONFIG` naming the first invalid field.
  */
 function validateConfig(raw, configPath) {
@@ -170,9 +196,53 @@ function mergeConfig(raw) {
 }
 
 /**
+ * Read and parse the config file.
+ *
+ * @param {string}  configPath Absolute config path.
+ * @param {boolean} optional   Whether the file may be absent (URLs were passed explicitly).
+ * @return {unknown} Parsed config, or `undefined` when there is no file.
+ * @throws {RunnerError} `ECONFIGREAD` / `ENOURLS` / `EBADJSON`.
+ */
+function readConfig(configPath, optional) {
+	let text;
+	try {
+		text = fs.readFileSync(configPath, 'utf8');
+	} catch (err) {
+		if (err.code !== 'ENOENT') {
+			throw new RunnerError(
+				'ECONFIGREAD',
+				`could not read ${configPath}: ${err.message}`,
+				{ configPath }
+			);
+		}
+		if (!optional) {
+			throw new RunnerError(
+				'ENOURLS',
+				`no URLs to test: could not read ${configPath} (${(
+					err.message || ''
+				).toString()}). Add a "${DEFAULT_CONFIG}" with a "urls" array, or pass --url — \`wp-tooling add setup/perf\` can scaffold one.`,
+				{ configPath }
+			);
+		}
+		return undefined;
+	}
+
+	try {
+		return JSON.parse(text);
+	} catch (err) {
+		throw new RunnerError(
+			'EBADJSON',
+			`invalid JSON in ${configPath}: ${err.message}`,
+			{ configPath }
+		);
+	}
+}
+
+/**
  * Resolve the perf config and the URLs to test.
  *
  * @param {Object}   [options]
+ * @param {Object}   [options.config]     Config object to use instead of a config file.
  * @param {string}   [options.configPath] Path to the perf config (default `.perfrc.json`).
  * @param {string[]} [options.urls]       Repeatable `--url` values; replaces the config's `urls[]` when non-empty.
  * @param {string}   [options.cwd]        Project root.
@@ -187,46 +257,19 @@ function resolveConfig(options = {}) {
 	const explicitUrls = Array.isArray(options.urls)
 		? options.urls.filter((u) => typeof u === 'string' && u.length > 0)
 		: [];
-	const configPath = options.configPath
-		? path.resolve(cwd, options.configPath)
-		: path.join(cwd, DEFAULT_CONFIG);
 
-	let text;
-	let resolvedConfigPath = configPath;
-	try {
-		text = fs.readFileSync(configPath, 'utf8');
-	} catch (err) {
-		if (err.code !== 'ENOENT') {
-			throw new RunnerError(
-				'ECONFIGREAD',
-				`could not read ${configPath}: ${err.message}`,
-				{ configPath }
-			);
-		}
-		if (explicitUrls.length === 0) {
-			throw new RunnerError(
-				'ENOURLS',
-				`no URLs to test: could not read ${configPath} (${(
-					err.message || ''
-				).toString()}). Add a "${DEFAULT_CONFIG}" with a "urls" array, or pass --url — \`wp-tooling add setup/perf\` can scaffold one.`,
-				{ configPath }
-			);
-		}
-		resolvedConfigPath = null;
+	let raw = options.config;
+	let source = 'the config option';
+	let resolvedConfigPath = null;
+	if (raw === undefined) {
+		source = options.configPath
+			? path.resolve(cwd, options.configPath)
+			: path.join(cwd, DEFAULT_CONFIG);
+		raw = readConfig(source, explicitUrls.length > 0);
+		resolvedConfigPath = raw === undefined ? null : source;
 	}
-
-	let raw = null;
-	if (text !== undefined) {
-		try {
-			raw = JSON.parse(text);
-		} catch (err) {
-			throw new RunnerError(
-				'EBADJSON',
-				`invalid JSON in ${configPath}: ${err.message}`,
-				{ configPath }
-			);
-		}
-		validateConfig(raw, configPath);
+	if (raw !== undefined) {
+		validateConfig(raw, source);
 	}
 
 	const config = mergeConfig(raw);
@@ -236,9 +279,7 @@ function resolveConfig(options = {}) {
 	if (urls.length === 0) {
 		throw new RunnerError(
 			'ENOURLS',
-			resolvedConfigPath
-				? `no "urls" entries found in ${resolvedConfigPath}. Add the URLs to test there, or pass --url.`
-				: `no URLs to test. Pass --url, or add a "${DEFAULT_CONFIG}" with a "urls" array — \`wp-tooling add setup/perf\` can scaffold one.`,
+			`no "urls" entries found in ${source}. Add the URLs to test there, or pass --url.`,
 			{ configPath: resolvedConfigPath }
 		);
 	}
