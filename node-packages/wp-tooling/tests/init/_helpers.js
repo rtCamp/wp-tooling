@@ -87,4 +87,26 @@ const snapshot = (root) =>
  */
 const tree = (root) => fs.readdirSync(root, { recursive: true }).sort();
 
-module.exports = { makeRoot, touch, capture, snapshot, tree };
+/**
+ * Build a package-lock.json with one dependency.
+ *
+ * @param {string} name    Project name.
+ * @param {string} version Project version.
+ * @return {string} File contents.
+ */
+const packageLock = (name, version) =>
+	`${JSON.stringify(
+		{
+			name,
+			version,
+			lockfileVersion: 3,
+			packages: {
+				'': { name, version },
+				'node_modules/starter-theme-icons': { version: '1.0.0' },
+			},
+		},
+		null,
+		2
+	)}\n`;
+
+module.exports = { makeRoot, touch, capture, snapshot, tree, packageLock };

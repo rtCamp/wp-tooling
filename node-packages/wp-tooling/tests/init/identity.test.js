@@ -12,7 +12,7 @@ const {
 } = require('../../src/init/identity');
 const fs = require('fs');
 const path = require('path');
-const { makeRoot, touch } = require('./_helpers');
+const { makeRoot, touch, packageLock } = require('./_helpers');
 const {
 	applyIdentityEdit,
 	editIdentityFields,
@@ -129,6 +129,7 @@ describe('applyIdentityEdit', () => {
 				'package.json',
 				'{"name":"acme-blog","version":"1.0.0"}'
 			);
+			touch(root, 'package-lock.json', packageLock('acme-blog', '1.0.0'));
 			fs.chmodSync(path.join(root, 'a-acme-blog.txt'), 0o755);
 			const snapshot = () =>
 				Object.fromEntries(
@@ -209,6 +210,23 @@ describe('applyIdentityEdit', () => {
 			custom: 'Acme Blog',
 			features: { 'acme-blog': true },
 		});
+	});
+
+	test('a rename that keeps the version updates package-lock.json', () => {
+		const oldId = {
+			...identityFromName('Acme Blog', {}),
+			version: '1.0.0',
+		};
+		const newId = {
+			...identityFromName('Cedar Blog', {}),
+			version: '1.0.0',
+		};
+		touch(root, 'package.json', '{"name":"acme-blog","version":"1.0.0"}');
+		touch(root, 'package-lock.json', packageLock('acme-blog', '1.0.0'));
+		applyIdentityEdit({}, root, oldId, newId, ui);
+		expect(
+			fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8')
+		).toBe(packageLock('cedar-blog', '1.0.0'));
 	});
 
 	test('version-only edit updates files and persisted identity', () => {

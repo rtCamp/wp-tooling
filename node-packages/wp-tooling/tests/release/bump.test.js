@@ -121,6 +121,28 @@ describe('release/bump - integration against fixture', () => {
 		expect(php).toContain("define( 'PLUGIN_A_VERSION', '1.2.4' )");
 	});
 
+	test('updates both project versions in package-lock.json and no dependency', () => {
+		tmp = copyFixture('plugin-a');
+		const lockPath = path.join(tmp, 'package-lock.json');
+		const lock = (version) =>
+			`${JSON.stringify(
+				{
+					name: 'plugin-a',
+					version,
+					packages: {
+						'': { name: 'plugin-a', version },
+						'node_modules/dep': { version: '1.2.3' },
+					},
+				},
+				null,
+				2
+			)}\n`;
+		fs.writeFileSync(lockPath, lock('1.2.3'));
+		const result = bump({ cwd: tmp, type: 'patch' });
+		expect(result.changed).toContain('package-lock.json');
+		expect(fs.readFileSync(lockPath, 'utf8')).toBe(lock('1.2.4'));
+	});
+
 	test('--to overrides --type', () => {
 		tmp = copyFixture('plugin-a');
 		const result = bump({ cwd: tmp, type: 'major', to: '5.5.5' });
