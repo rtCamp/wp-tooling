@@ -9,6 +9,9 @@
  *     results: [ { url, scanError, metrics: { LCP, CLS, INP, FCP, TTFB },
  *       attribution, lighthouse, server, assessment, notes } ] }
  *
+ * `webVitals.details` adds a top-level `conditions`, and `median` and `runs` to
+ * each result.
+ *
  * A URL puppeteer could not load is a scan failure, not an issue: its entry
  * carries `scanError` with empty metrics, and counts towards
  * `summary.failedUrls` rather than `summary.issues` — the same split a11y
@@ -29,7 +32,7 @@ const THRESHOLDS = {
 /** All lab metric names, derived from THRESHOLDS so the two stay in sync. */
 const METRIC_NAMES = Object.keys(THRESHOLDS);
 
-/** Metrics this collector actually measures — INP never is (no interaction is performed). */
+/** Metrics every load yields — INP needs an interaction, so only `webVitals.click` can give it a value. */
 const MEASURABLE_METRIC_NAMES = METRIC_NAMES.filter((name) => name !== 'INP');
 
 /** Fidelity caveat surfaced on every server-profile result (epic task 03). */
@@ -56,6 +59,55 @@ function rateMetric(name, value) {
 		return 'needs-improvement';
 	}
 	return 'poor';
+}
+
+/**
+ * Find the load that holds a metric's median: the middle value, or the lower
+ * middle of an even count. Loads that tie on that value go to the earliest.
+ *
+ * @param {Array<Object|null>} readings The metric's `{ value }` in each load, or null.
+ * @return {number|null} Index of the load, or `null` when no load has a value.
+ */
+function medianIndex(readings) {
+	const values = readings
+		.filter(Boolean)
+		.map((reading) => reading.value)
+		.sort((a, b) => a - b);
+	if (values.length === 0) {
+		return null;
+	}
+	const median = values[Math.floor((values.length - 1) / 2)];
+	return readings.findIndex((reading) => reading?.value === median);
+}
+
+/**
+ * Merge the loads of one URL into the vitals the report shows. Each metric's
+ * value, rating and attribution come from the same load, its median.
+ *
+ * @param {Object[]} loads `collectVitals` results, in the order they ran.
+ * @return {{metrics: Object, attribution: Object, median: Object, runs: Object[]}} Merged vitals.
+ */
+function mergeLoads(loads) {
+	const median = {};
+	const metrics = {};
+	for (const name of METRIC_NAMES) {
+		median[name] = medianIndex(loads.map((load) => load.metrics[name]));
+		metrics[name] = loads[median[name]]?.metrics[name] || null;
+	}
+	return {
+		metrics,
+		attribution: {
+			lcpElement: loads[median.LCP]?.attribution.lcpElement || null,
+			clsSources: loads[median.CLS]?.attribution.clsSources || [],
+			inpTarget: loads[median.INP]?.attribution.inpTarget || null,
+		},
+		median,
+		runs: loads.map((load) => ({
+			metrics: load.metrics,
+			attribution: load.details,
+			evaluated: load.evaluated,
+		})),
+	};
 }
 
 /**
@@ -177,11 +229,12 @@ function isCwvIssue(rating, mode) {
  * @param {Object}      metrics    Normalised metrics for the URL.
  * @param {Object|null} lighthouse Extracted lighthouse layer for the URL.
  * @param {Object}      thresholds Resolved `thresholds` config section.
+ * @param {boolean}     interacted Whether the run clicked.
  * @return {string[]} Assessment lines.
  */
-function buildAssessment(metrics, lighthouse, thresholds) {
+function buildAssessment(metrics, lighthouse, thresholds, interacted) {
 	const lines = [];
-	for (const name of MEASURABLE_METRIC_NAMES) {
+	for (const name of METRIC_NAMES) {
 		const metric = metrics[name];
 		if (!metric) {
 			continue;
@@ -192,7 +245,13 @@ function buildAssessment(metrics, lighthouse, thresholds) {
 			`${name} ${metric.value}${unit} — ${metric.rating} (good ≤ ${band[0]}${unit}, poor > ${band[1]}${unit})`
 		);
 	}
-	lines.push('INP: not measurable in lab (no interaction performed)');
+	if (!metrics.INP) {
+		lines.push(
+			interacted
+				? 'INP: no click gave it a value'
+				: 'INP: not measurable in lab (no interaction performed)'
+		);
+	}
 	if (
 		lighthouse &&
 		typeof lighthouse.scores.performance === 'number' &&
@@ -273,17 +332,19 @@ function buildScanErrorResult(raw) {
  * Build the per-URL result entry for a page that loaded successfully, and
  * fold its issue count / worst-candidate / pass-fail outcome into `totals`.
  *
- * @param {Object} raw        Raw per-URL capture (no `scanError`).
- * @param {Object} thresholds Resolved `thresholds` config section.
- * @param {Object} totals     Running summary totals, mutated in place.
+ * @param {Object}  raw        Raw per-URL capture (no `scanError`).
+ * @param {Object}  thresholds Resolved `thresholds` config section.
+ * @param {Object}  totals     Running summary totals, mutated in place.
+ * @param {boolean} interacted Whether the run clicked, so INP is reported.
  * @return {Object} Result entry for `normalizePerf`'s `results[]`.
  */
-function buildUrlResult(raw, thresholds, totals) {
+function buildUrlResult(raw, thresholds, totals, interacted) {
 	const vitals = raw.vitals || { metrics: {}, attribution: {} };
+	const metricNames = interacted ? METRIC_NAMES : MEASURABLE_METRIC_NAMES;
 	const metrics = {};
 	let urlIssues = 0;
 
-	for (const name of MEASURABLE_METRIC_NAMES) {
+	for (const name of metricNames) {
 		const { metric, isIssue, worstCandidate } = rateMeasurableMetric(
 			name,
 			vitals.metrics[name],
@@ -301,7 +362,7 @@ function buildUrlResult(raw, thresholds, totals) {
 			totals.worst = worstCandidate;
 		}
 	}
-	metrics.INP = null;
+	metrics.INP ??= null;
 
 	const lighthouse = raw.lighthouse;
 	if (
@@ -334,7 +395,12 @@ function buildUrlResult(raw, thresholds, totals) {
 		},
 		lighthouse,
 		server: normalizeServer(raw.server),
-		assessment: buildAssessment(metrics, lighthouse, thresholds),
+		assessment: buildAssessment(
+			metrics,
+			lighthouse,
+			thresholds,
+			interacted
+		),
 		notes,
 	};
 }
@@ -349,6 +415,8 @@ function buildUrlResult(raw, thresholds, totals) {
  *                                        vitalsError, vitals, lighthouse, server, notes }`.
  * @param {Object}   [options]
  * @param {Object}   [options.thresholds] Resolved `thresholds` config section.
+ * @param {boolean}  [options.interacted] Whether the run clicked, so INP is reported.
+ * @param {Object}   [options.conditions] What the run was measured under; adds the `details` fields.
  * @return {Object} Normalised report.
  */
 function normalizePerf(rawResults, options = {}) {
@@ -356,6 +424,7 @@ function normalizePerf(rawResults, options = {}) {
 		cwv: 'poor',
 		lighthousePerformance: 0.5,
 	};
+	const { conditions, interacted = false } = options;
 
 	const results = [];
 	const totals = { passedUrls: 0, failedUrls: 0, issues: 0, worst: null };
@@ -366,11 +435,18 @@ function normalizePerf(rawResults, options = {}) {
 			results.push(buildScanErrorResult(raw));
 			continue;
 		}
-		results.push(buildUrlResult(raw, thresholds, totals));
+		results.push(buildUrlResult(raw, thresholds, totals, interacted));
+	}
+	if (conditions) {
+		results.forEach((result, i) => {
+			const { median, runs } = rawResults[i].vitals || mergeLoads([]);
+			Object.assign(result, { median, runs });
+		});
 	}
 
 	return {
 		tool: 'web-vitals+lighthouse',
+		...(conditions && { conditions }),
 		summary: {
 			urls: results.length,
 			passedUrls: totals.passedUrls,
@@ -391,6 +467,7 @@ function normalizePerf(rawResults, options = {}) {
 
 module.exports = {
 	normalizePerf,
+	mergeLoads,
 	rateMetric,
 	extractLighthouse,
 	normalizeServer,

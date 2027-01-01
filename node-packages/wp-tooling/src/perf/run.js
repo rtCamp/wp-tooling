@@ -33,6 +33,7 @@ const { runLighthouse, BIN: LIGHTHOUSE_BIN } = require('./lighthouse');
 const { runServerProfile } = require('./server-profile');
 const {
 	normalizePerf,
+	mergeLoads,
 	extractLighthouse,
 	MEASURABLE_METRIC_NAMES,
 } = require('./normalize');
@@ -62,20 +63,32 @@ function requireInstalled(condition, message, details = {}) {
  * Run the perf layers against the config's (or `--url`'s) URLs and return
  * the normalized report.
  *
- * @param {Object}   [options]
- * @param {string}   [options.configPath] Path to the perf config (default `.perfrc.json`).
- * @param {string[]} [options.urls]       Repeatable `--url` values.
- * @param {string}   [options.cwd]        Project root.
+ * @param {Object}                        [options]
+ * @param {Object}                        [options.config]     Config object to use instead of a config file.
+ * @param {string}                        [options.configPath] Path to the perf config (default `.perfrc.json`).
+ * @param {string[]}                      [options.urls]       Repeatable `--url` values.
+ * @param {string}                        [options.cwd]        Project root.
+ * @param {(elements: Object) => unknown} [options.evaluate]   Function to run in the page at the end of each load, given the
+ *                                                             `{ LCP, CLS, INP }` elements. Needs `webVitals.details`.
  * @return {Promise<Object>} Normalized report (see normalize.js).
  * @throws {RunnerError} EBINMISSING / EBINFAIL / EBADJSON / EBADCONFIG / ENOURLS.
  */
 async function runPerf(options = {}) {
 	const cwd = options.cwd || process.cwd();
+	const { evaluate } = options;
 	const { config, urls } = resolveConfig({
+		config: options.config,
 		configPath: options.configPath,
 		urls: options.urls,
 		cwd,
 	});
+	const { details, cpuSlowdown, viewport, runs, click } = config.webVitals;
+	if (evaluate && !details) {
+		throw new RunnerError(
+			'EBADCONFIG',
+			'the evaluate option needs "webVitals.details" to be true, which is where its result is reported'
+		);
+	}
 
 	const puppeteer = requirePuppeteer({ cwd });
 	requireInstalled(
@@ -116,13 +129,23 @@ async function runPerf(options = {}) {
 	});
 
 	const rawResults = [];
+	let conditions;
 	try {
+		if (details) {
+			conditions = {
+				browser: await browser.version(),
+				viewport,
+				cpuSlowdown,
+				runs,
+			};
+		}
 		for (const url of urls) {
 			rawResults.push(
 				await collectOne(url, {
 					browser,
 					scriptSource,
 					config,
+					evaluate,
 					lighthouseBin,
 					chromePath,
 					cwd,
@@ -133,7 +156,39 @@ async function runPerf(options = {}) {
 		await browser.close();
 	}
 
-	return normalizePerf(rawResults, { thresholds: config.thresholds });
+	return normalizePerf(rawResults, {
+		thresholds: config.thresholds,
+		interacted: Boolean(click),
+		conditions,
+	});
+}
+
+/**
+ * Load one URL `webVitals.runs` times, each in a fresh profile when there is
+ * more than one. Rejects when any load does.
+ *
+ * @param {string} url Target URL.
+ * @param {Object} ctx Shared context for the run (see `collectOne`).
+ * @return {Promise<Object[]>} `collectVitals` results, in order.
+ */
+async function collectLoads(url, ctx) {
+	const { browser, scriptSource, config, evaluate } = ctx;
+	const options = { ...config.webVitals, evaluate };
+	if (options.runs === 1) {
+		return [await collectVitals(browser, scriptSource, url, options)];
+	}
+	const loads = [];
+	for (let i = 0; i < options.runs; i++) {
+		const profile = await browser.createBrowserContext();
+		try {
+			loads.push(
+				await collectVitals(profile, scriptSource, url, options)
+			);
+		} finally {
+			await profile.close();
+		}
+	}
+	return loads;
 }
 
 /**
@@ -144,31 +199,28 @@ async function runPerf(options = {}) {
  * separate `vitalsError`. Lighthouse navigates independently, so it runs in
  * every case.
  *
- * @param {string}      url               Target URL.
- * @param {Object}      ctx               Shared context for the run.
- * @param {Object}      ctx.browser       Puppeteer `Browser` instance.
- * @param {string}      ctx.scriptSource  web-vitals attribution IIFE source.
- * @param {Object}      ctx.config        Resolved perf config.
- * @param {Object|null} ctx.lighthouseBin Resolved lighthouse binary, or null when disabled.
- * @param {string|null} ctx.chromePath    Chrome executable path, or null.
- * @param {string}      ctx.cwd           Working directory.
+ * @param {string}                        url               Target URL.
+ * @param {Object}                        ctx               Shared context for the run.
+ * @param {Object}                        ctx.browser       Puppeteer `Browser` instance.
+ * @param {string}                        ctx.scriptSource  web-vitals attribution IIFE source.
+ * @param {Object}                        ctx.config        Resolved perf config.
+ * @param {(elements: Object) => unknown} [ctx.evaluate]    Function to run in the page at the end of each load.
+ * @param {Object|null}                   ctx.lighthouseBin Resolved lighthouse binary, or null when disabled.
+ * @param {string|null}                   ctx.chromePath    Chrome executable path, or null.
+ * @param {string}                        ctx.cwd           Working directory.
  * @return {Promise<Object>} Raw per-URL capture consumed by `normalizePerf`.
  */
 async function collectOne(url, ctx) {
-	const { browser, scriptSource, config, lighthouseBin, chromePath, cwd } =
-		ctx;
+	const { config, lighthouseBin, chromePath, cwd } = ctx;
 	const notes = [];
 	let vitals = null;
 	let scanError = null;
 	let vitalsError = null;
 
 	try {
-		vitals = await collectVitals(
-			browser,
-			scriptSource,
-			url,
-			config.webVitals
-		);
+		const loads = await collectLoads(url, ctx);
+		notes.push(...new Set(loads.flatMap((load) => load.notes)));
+		vitals = mergeLoads(loads);
 		if (MEASURABLE_METRIC_NAMES.every((name) => !vitals.metrics[name])) {
 			vitalsError =
 				'web-vitals harvest returned no metrics — the injected collector may not have registered (e.g. the page never became interactive, or CSP blocked the injected script).';
@@ -364,7 +416,8 @@ function printUsage() {
 			'  --help, -h             Print this help.',
 			'',
 			'  A config is only required when no --url is given. INP is not',
-			'  measurable in the lab layer (no user interaction is performed).',
+			'  measurable without an interaction: set webVitals.click in the config.',
+			'  The config also sets repeated runs, CPU slowdown and screen size (docs/perf.md).',
 			'',
 			'Exit codes: 0 clean · 1 run failure or unreachable URL · 2 usage or binary missing · 3 issues found.',
 			'',

@@ -163,6 +163,19 @@ describe('resolveConfig — field validation', () => {
 		],
 		[{ lighthouse: { topAudits: '5' } }, 'lighthouse.topAudits', 'number'],
 		[{ webVitals: { settleMs: -1 } }, 'webVitals.settleMs', 'number'],
+		[{ webVitals: { runs: 0 } }, 'webVitals.runs', 'a positive integer'],
+		[{ webVitals: { runs: 2.5 } }, 'webVitals.runs', 'a positive integer'],
+		[{ webVitals: { runs: '5' } }, 'webVitals.runs', 'a positive integer'],
+		[{ webVitals: { cpuSlowdown: 0.5 } }, 'webVitals.cpuSlowdown', '1 or'],
+		[{ webVitals: { cpuSlowdown: '4' } }, 'webVitals.cpuSlowdown', '1 or'],
+		[{ webVitals: { viewport: '1350x940' } }, 'webVitals.viewport', 'null'],
+		[
+			{ webVitals: { viewport: { width: 1 } } },
+			'webVitals.viewport',
+			'null',
+		],
+		[{ webVitals: { click: true } }, 'webVitals.click', 'a string'],
+		[{ webVitals: { details: 'yes' } }, 'webVitals.details', 'a boolean'],
 		[{ server: { command: [] } }, 'server.command', 'array'],
 		[{ server: { shim: 42 } }, 'server.shim', 'a string'],
 		[{ thresholds: { cwv: 'bad' } }, 'thresholds.cwv', '"poor"'],
@@ -184,6 +197,73 @@ describe('resolveConfig — field validation', () => {
 				thresholds: { cwv: 'never', lighthousePerformance: 0.9 },
 			})
 		).toBeNull();
+	});
+});
+
+describe('resolveConfig — config option', () => {
+	test('replaces the file, merged over the defaults the same way', () => {
+		const webVitals = {
+			runs: 5,
+			cpuSlowdown: 1.5,
+			viewport: { width: 1350, height: 940 },
+			click: 'button',
+			details: true,
+		};
+		const r = resolveConfig({
+			cwd: FIXTURES,
+			config: { urls: ['http://example.test/'], webVitals },
+		});
+		expect(r.configPath).toBeNull();
+		expect(r.urls).toEqual(['http://example.test/']);
+		expect(r.config.webVitals).toEqual({
+			...DEFAULTS.webVitals,
+			...webVitals,
+		});
+		// The fixture file here turns the server layer on.
+		expect(r.config.server).toEqual(DEFAULTS.server);
+	});
+
+	test('treats an undefined value as not set', () => {
+		const { config } = resolveConfig({
+			urls: ['http://example.test/'],
+			config: {
+				webVitals: { runs: undefined, click: 'button' },
+				lighthouse: { enabled: undefined },
+				thresholds: { lighthousePerformance: undefined },
+			},
+		});
+		expect(config.webVitals).toEqual({
+			...DEFAULTS.webVitals,
+			click: 'button',
+		});
+		expect(config.lighthouse).toEqual(DEFAULTS.lighthouse);
+		expect(config.thresholds).toEqual(DEFAULTS.thresholds);
+	});
+
+	test('reads no file, so an unreadable config path does not matter', () => {
+		expect(
+			resolveConfig({
+				cwd: FIXTURES,
+				configPath: 'malformed.perfrc.json',
+				config: { urls: ['http://example.test/'] },
+			}).urls
+		).toEqual(['http://example.test/']);
+	});
+
+	test.each([
+		[{ webVitals: { runs: 0 } }, 'webVitals.runs'],
+		[null, '(root)'],
+	])('%j throws EBADCONFIG naming %s', (config, field) => {
+		const err = grab(() =>
+			resolveConfig({ config, urls: ['http://example.test/'] })
+		);
+		expect(err.code).toBe('EBADCONFIG');
+		expect(err.message).toContain(`"${field}" must be`);
+	});
+
+	test('without urls throws ENOURLS', () => {
+		const err = grab(() => resolveConfig({ cwd: FIXTURES, config: {} }));
+		expect(err.code).toBe('ENOURLS');
 	});
 });
 
