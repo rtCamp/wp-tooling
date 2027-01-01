@@ -112,7 +112,8 @@ Scaffold options (first run):
   --features=a,b     Enable exactly these optional features (empty = none).
   --enable=a,b       Enable features (delta over defaults).
   --disable=a,b      Disable features (delta over defaults).
-  --reinit         Reapply identity/features; example removal and cleanup are
+  --reinit         Reapply identity/features and keep the current version
+                   (--version overrides it); example removal and cleanup are
                    first-setup only and do not run again.
 
   Interactive runs show ONE grouped "Select the capabilities to include"
