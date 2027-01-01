@@ -1,0 +1,683 @@
+<?php
+/**
+ * Tests for {{namespace}}\{{class}}.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @package {{tests_namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{tests_namespace}};
+
+use {{namespace}}\{{class}};
+use WP_UnitTestCase;
+
+/**
+ * Class {{class}}Test
+ *
+ * No request leaves these tests: answer_request() stands in for the API, and $clock for the time.
+ *
+ * @covers \{{namespace}}\{{class}}
+ */
+final class {{class}}Test extends WP_UnitTestCase {
+
+	/**
+	 * What the client under test takes for the current time.
+	 *
+	 * @var float
+	 */
+	public static float $clock = 0.0;
+
+	/**
+	 * Responses the API gives, in order. The last one repeats.
+	 *
+	 * @var array<int, array<string, mixed>|\WP_Error>
+	 */
+	private array $responses = [];
+
+	/**
+	 * Requests the API got: the arguments, and the URL under 'url'.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $requests = [];
+
+	/**
+	 * Whether the API uses up the whole timeout of every request.
+	 *
+	 * @var bool
+	 */
+	private bool $is_slow = false;
+
+	/**
+	 * Put the stand-in for the API in place.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		self::$clock     = microtime( true );
+		$this->responses = [ self::response( 200, '{"id":1}' ) ];
+		add_filter( 'pre_http_request', [ $this, 'answer_request' ], 10, 3 );
+	}
+
+	/**
+	 * Answer a request in place of the API.
+	 *
+	 * @param mixed                $preempt Unused.
+	 * @param array<string, mixed> $args    Request arguments.
+	 * @param string               $url     Requested URL.
+	 * @return array<string, mixed>|\WP_Error The response.
+	 */
+	public function answer_request( mixed $preempt, array $args, string $url ): array|\WP_Error {
+		$this->requests[] = [ 'url' => $url ] + $args;
+
+		if ( $this->is_slow ) {
+			self::$clock += $args['timeout'];
+		}
+
+		return 1 < count( $this->responses ) ? array_shift( $this->responses ) : $this->responses[0];
+	}
+
+	/**
+	 * A read asks the right URL and returns the decoded body.
+	 */
+	public function test_get_returns_the_decoded_body(): void {
+		$answer = self::client()->get(
+			'/events',
+			[
+				'page' => 2,
+				'q'    => 'a b',
+			]
+		);
+
+		$this->assertSame( self::answer( [ 'id' => 1 ] ), $answer );
+		$this->assertSame( 'GET', $this->requests[0]['method'] );
+		$this->assertSame( {{class}}::BASE_URL . '/events?page=2&q=a%20b', $this->requests[0]['url'] );
+	}
+
+	/**
+	 * An answer without a body, such as a 204, is a success.
+	 */
+	public function test_an_empty_body_is_null_data(): void {
+		$this->responses = [ self::response( 204, '' ) ];
+
+		$this->assertSame( self::answer( null, 204 ), self::client()->request( 'delete', 'events/1' ) );
+		$this->assertSame( 'DELETE', $this->requests[0]['method'] );
+	}
+
+	/**
+	 * Whatever the path is, the request and its credential go to the API's own host.
+	 *
+	 * @dataProvider data_hostile_paths
+	 *
+	 * @param string $path Path that names another host.
+	 */
+	public function test_a_path_cannot_change_the_host( string $path ): void {
+		self::client()->get( $path );
+
+		$this->assertStringStartsWith( {{class}}::BASE_URL . '/', $this->requests[0]['url'] );
+	}
+
+	/**
+	 * Paths that name another host.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public function data_hostile_paths(): array {
+		return [
+			'absolute URL'      => [ 'https://attacker.example/x' ],
+			'protocol relative' => [ '//attacker.example/x' ],
+			'user info'         => [ '@attacker.example/x' ],
+			'suffix'            => [ '.attacker.example/x' ],
+		];
+	}
+
+	/**
+	 * A caller adds headers and a body, but can't loosen how the request is sent.
+	 */
+	public function test_a_caller_cannot_loosen_the_request(): void {
+		self::client()->request(
+			'POST',
+			'events',
+			[
+				'headers'            => [ 'X-Trace' => 'abc' ],
+				'body'               => '{"id":2}',
+				'timeout'            => {{class}}::TIMEOUT * 10,
+				'redirection'        => 5,
+				'reject_unsafe_urls' => false,
+			]
+		);
+
+		$request = $this->requests[0];
+
+		$this->assertSame( [ 'X-Trace' => 'abc' ], $request['headers'] );
+		$this->assertSame( '{"id":2}', $request['body'] );
+		$this->assertLessThanOrEqual( {{class}}::TIMEOUT, $request['timeout'] );
+		$this->assertSame( 0, $request['redirection'] );
+		$this->assertTrue( $request['reject_unsafe_urls'] );
+	}
+
+	/**
+	 * A cached answer survives to the next PHP request, until it is forgotten or CACHE_TTL is over.
+	 */
+	public function test_get_is_cached_across_requests(): void {
+		self::client()->get( 'events' );
+		wp_cache_flush_runtime();
+
+		$this->assertSame( self::answer( [ 'id' => 1 ] ), self::client()->get( 'events' ) );
+		$this->assertCount( 1, $this->requests );
+
+		self::client()->forget( 'events' );
+		self::client()->get( 'events' );
+		$this->assertCount( 2, $this->requests );
+
+		self::$clock    += {{class}}::CACHE_TTL;
+		$this->responses = [ self::response( 200, '{"id":2}' ) ];
+		$this->assertSame( self::answer( [ 'id' => 2 ] ), self::client()->get( 'events' ) );
+	}
+
+	/**
+	 * When the refetch fails, the last good copy is served, marked stale, and never replaced.
+	 *
+	 * @dataProvider data_bad_responses
+	 *
+	 * @param array<string, mixed> $response Response of the failing API.
+	 * @param string               $code     Error code when there is no copy.
+	 */
+	public function test_the_last_good_copy_survives_a_failure( array $response, string $code ): void {
+		self::client()->get( 'events' );
+
+		self::$clock    += {{class}}::CACHE_TTL;
+		$this->responses = [ $response ];
+		$stale           = [ 'stale' => true ] + self::answer( [ 'id' => 1 ] );
+
+		$this->assertEquals( $stale, self::client()->get( 'events' ) );
+		$this->assertEquals( $stale, self::client()->get( 'events' ) );
+
+		$error = self::client()->get( 'never-fetched' );
+		$this->assertWPError( $error );
+		$this->assertSame( $code, $error->get_error_code() );
+		$this->assertSame( [ 'status' => $response['response']['code'] ], $error->get_error_data() );
+	}
+
+	/**
+	 * Responses that are no good, though some have a good status.
+	 *
+	 * @return array<string, array{array<string, mixed>, string}>
+	 */
+	public function data_bad_responses(): array {
+		return [
+			'server error'     => [ self::response( 500, '{}' ), 'remote_http_error' ],
+			'redirect'         => [ self::response( 302, '' ), 'remote_http_error' ],
+			'maintenance page' => [ self::response( 200, '<h1>Back soon</h1>' ), 'remote_not_json' ],
+			'error in a 200'   => [ self::response( 200, '{"error":"quota"}' ), 'remote_rejected' ],
+		];
+	}
+
+	/**
+	 * What the API says is gone is not served from the copy, not even when the API fails later.
+	 */
+	public function test_a_missing_item_drops_its_copy(): void {
+		foreach ( [ 404, 410 ] as $status ) {
+			$this->responses = [ self::response( 200, '{"id":1}' ) ];
+			self::client()->get( 'events' );
+
+			self::$clock    += {{class}}::CACHE_TTL;
+			$this->responses = [ self::response( $status, '{}' ) ];
+			$error           = self::client()->get( 'events' );
+			$this->assertWPError( $error );
+			$this->assertSame( [ 'status' => $status ], $error->get_error_data() );
+
+			$this->responses = [ self::response( 500, '{}' ) ];
+			$this->assertWPError( self::client()->get( 'events' ) );
+		}
+	}
+
+	/**
+	 * A request that never got an answer is an error that says nothing about the URL.
+	 */
+	public function test_an_unreachable_api_does_not_leak_the_url(): void {
+		$this->responses = [ new \WP_Error( 'http_request_not_executed', 'Blocked: ' . {{class}}::BASE_URL ) ];
+
+		set_error_handler( static fn (): bool => true, E_USER_WARNING ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- WordPress VIP's helper raises a warning for every failed request.
+		$error = self::client()->get( 'events' );
+		restore_error_handler();
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_unreachable', $error->get_error_code() );
+		$this->assertStringNotContainsString( {{class}}::BASE_URL, (string) wp_json_encode( $error, JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
+	 * A 429 pauses the client for as long as the API asks, up to MAX_PAUSE.
+	 *
+	 * @dataProvider data_retry_after
+	 *
+	 * @param string|int $retry_after Retry-After header, or the seconds from now to send as an HTTP date.
+	 * @param int        $seconds     How long the client should pause.
+	 */
+	public function test_a_429_pauses_the_client( string|int $retry_after, int $seconds ): void {
+		self::client()->get( 'events' );
+		self::$clock += {{class}}::CACHE_TTL;
+
+		if ( is_int( $retry_after ) ) {
+			$retry_after = gmdate( 'D, d M Y H:i:s', (int) self::$clock + $retry_after ) . ' GMT';
+		}
+
+		$this->responses = [ self::response( 429, '', [ 'retry-after' => $retry_after ] ), self::response( 200, '{"id":2}' ) ];
+		self::client()->request( 'POST', 'events' );
+		wp_cache_flush_runtime();
+		self::$clock += $seconds - 1;
+
+		$error = self::client()->request( 'POST', 'events' );
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_paused', $error->get_error_code() );
+		$this->assertTrue( self::client()->get( 'events' )['stale'] );
+		$this->assertCount( 2, $this->requests );
+
+		self::$clock += 2;
+		$this->assertSame( self::answer( [ 'id' => 2 ] ), self::client()->get( 'events' ) );
+	}
+
+	/**
+	 * Retry-After headers, and the pause each one leads to.
+	 *
+	 * @return array<string, array{string|int, int}>
+	 */
+	public function data_retry_after(): array {
+		return [
+			'seconds'   => [ '20', min( 20, {{class}}::MAX_PAUSE ) ],
+			'HTTP date' => [ 20, min( 20, {{class}}::MAX_PAUSE ) ],
+			'too long'  => [ (string) ( {{class}}::MAX_PAUSE * 10 ), {{class}}::MAX_PAUSE ],
+			'none'      => [ '', min( {{class}}::PAUSE, {{class}}::MAX_PAUSE ) ],
+		];
+	}
+
+	/**
+	 * Failures in a row pause the client, one more after the pause does too, and a success resets.
+	 */
+	public function test_repeated_failures_pause_the_client(): void {
+		$pause           = min( {{class}}::PAUSE, {{class}}::MAX_PAUSE ) + 1;
+		$this->responses = [ self::response( 500 ) ];
+
+		$this->assertSame( {{class}}::FAILURE_LIMIT, $this->count_sent( {{class}}::FAILURE_LIMIT + 1 ) );
+
+		self::$clock += $pause;
+		$this->assertSame( 1, $this->count_sent( 2 ) );
+
+		self::$clock    += $pause;
+		$this->responses = [ self::response( 200, '{}' ), self::response( 500 ) ];
+		$this->assertSame( 3, $this->count_sent( 3 ) );
+	}
+
+	/**
+	 * A request the API turns down says nothing about its health.
+	 */
+	public function test_a_client_error_does_not_pause_the_client(): void {
+		$this->responses = [ self::response( 404 ) ];
+
+		$this->assertSame( {{class}}::FAILURE_LIMIT + 1, $this->count_sent( {{class}}::FAILURE_LIMIT + 1 ) );
+	}
+
+	/**
+	 * Only a request that is safe to repeat is retried, and only when the API may recover at once.
+	 *
+	 * @dataProvider data_retries
+	 *
+	 * @param string $method        HTTP method.
+	 * @param int    $status        Status of every response.
+	 * @param bool   $is_background Whether the call runs in WP-Cron.
+	 * @param int    $attempts      How many requests the API should get.
+	 */
+	public function test_retries( string $method, int $status, bool $is_background, int $attempts ): void {
+		add_filter( 'wp_doing_cron', $is_background ? '__return_true' : '__return_false' );
+		$this->responses = [ self::response( $status ) ];
+		$start           = self::$clock;
+
+		self::client()->request( $method, 'events' );
+
+		$this->assertCount( $attempts, $this->requests );
+
+		if ( ! $is_background ) {
+			$this->assertSame( $start, self::$clock, 'A page request must not wait before a retry.' );
+		}
+	}
+
+	/**
+	 * Methods, statuses and contexts, with the number of attempts each one gets.
+	 *
+	 * @return array<string, array{string, int, bool, int}>
+	 */
+	public function data_retries(): array {
+		return [
+			'GET in a page'    => [ 'GET', 503, false, 2 ],
+			'GET in cron'      => [ 'GET', 503, true, 3 ],
+			'DELETE in a page' => [ 'DELETE', 502, false, 2 ],
+			'POST in a page'   => [ 'POST', 503, false, 1 ],
+			'POST in cron'     => [ 'POST', 503, true, 1 ],
+			'PATCH in cron'    => [ 'PATCH', 503, true, 1 ],
+			'not recoverable'  => [ 'GET', 500, true, 1 ],
+		];
+	}
+
+	/**
+	 * However slow the API is, a call is over within its budget.
+	 */
+	public function test_a_slow_api_cannot_exceed_the_budget(): void {
+		$this->is_slow   = true;
+		$this->responses = [ self::response( 504 ) ];
+		$start           = self::$clock;
+
+		self::client()->get( 'events' );
+		$this->assertLessThanOrEqual( {{class}}::BUDGET, self::$clock - $start );
+
+		add_filter( 'wp_doing_cron', '__return_true' );
+		$start = self::$clock;
+
+		self::client()->get( 'events' );
+		$this->assertLessThanOrEqual( {{class}}::BACKGROUND_BUDGET, self::$clock - $start );
+	}
+{{^token_url}}
+	/**
+	 * Each kind of credential goes where the API expects it. PHP_VERSION stands in for the secret.
+	 *
+	 * @dataProvider data_auth
+	 *
+	 * @param string                $auth    Kind of credential.
+	 * @param array<string, string> $headers Headers the API should get.
+	 * @param string                $query   Query string the API should get.
+	 */
+	public function test_the_credential_is_sent( string $auth, array $headers, string $query = '' ): void {
+		$client = match ( $auth ) {
+			'none'   => new class() extends {{class}} {
+
+				public const AUTH = 'none';
+			},
+			'bearer' => new class() extends {{class}} {
+
+				public const AUTH        = 'bearer';
+				public const SECRET_NAME = 'PHP_VERSION';
+			},
+			'basic'  => new class() extends {{class}} {
+
+				public const AUTH        = 'basic';
+				public const SECRET_NAME = 'PHP_VERSION';
+			},
+			'header' => new class() extends {{class}} {
+
+				public const AUTH        = 'header';
+				public const AUTH_NAME   = 'X-Key';
+				public const SECRET_NAME = 'PHP_VERSION';
+			},
+			'query'  => new class() extends {{class}} {
+
+				public const AUTH        = 'query';
+				public const AUTH_NAME   = 'key';
+				public const SECRET_NAME = 'PHP_VERSION';
+			},
+		};
+
+		$client->get( 'events' );
+
+		$this->assertSame( $headers, $this->requests[0]['headers'] );
+		$this->assertSame( {{class}}::BASE_URL . '/events' . $query, $this->requests[0]['url'] );
+	}
+
+	/**
+	 * Every kind of credential, with the headers and query string it leads to.
+	 *
+	 * @return array<string, array{0: string, 1: array<string, string>, 2?: string}>
+	 */
+	public function data_auth(): array {
+		$basic = 'Basic ' . base64_encode( PHP_VERSION ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+
+		return [
+			'none'   => [ 'none', [] ],
+			'bearer' => [ 'bearer', [ 'Authorization' => 'Bearer ' . PHP_VERSION ] ],
+			'basic'  => [ 'basic', [ 'Authorization' => $basic ] ],
+			'header' => [ 'header', [ 'X-Key' => PHP_VERSION ] ],
+			'query'  => [ 'query', [], '?key=' . rawurlencode( PHP_VERSION ) ],
+		];
+	}
+
+	/**
+	 * An environment variable wins over the constant of the same name.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		$client = new class() extends {{class}} {
+
+			public const AUTH        = 'bearer';
+			public const SECRET_NAME = 'PHP_OS_FAMILY';
+		};
+
+		putenv( 'PHP_OS_FAMILY=from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		$client->get( 'events' );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$this->assertSame( [ 'Authorization' => 'Bearer from-env' ], $this->requests[0]['headers'] );
+	}
+
+	/**
+	 * Without its secret, the client sends nothing.
+	 */
+	public function test_a_missing_secret_sends_nothing(): void {
+		$client = new class() extends {{class}} {
+
+			public const AUTH        = 'bearer';
+			public const SECRET_NAME = 'NO_SUCH_SECRET';
+		};
+
+		$error = $client->get( 'events' );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_no_secret', $error->get_error_code() );
+		$this->assertSame( [], $this->requests );
+	}
+{{/token_url}}{{#token_url}}
+	/**
+	 * The client ID and secret buy a token, which is reused until the API stops taking it.
+	 */
+	public function test_a_token_is_bought_reused_and_replaced(): void {
+		$this->responses = [
+			self::response( 200, '{"access_token":"first","expires_in":3600}' ),
+			self::response( 200, '{}' ),
+			self::response( 200, '{}' ),
+			self::response( 401 ),
+			self::response( 200, '{"access_token":"second","expires_in":3600}' ),
+			self::response( 200, '{"id":1}' ),
+		];
+
+		self::token_client()->get( 'events' );
+		self::token_client()->get( 'speakers' );
+		$answer = self::token_client()->request( 'POST', 'events' );
+		$basic  = 'Basic ' . base64_encode( rawurlencode( PHP_VERSION ) . ':' . rawurlencode( PHP_OS_FAMILY ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+
+		$this->assertSame( self::answer( [ 'id' => 1 ] ), $answer );
+		$this->assertSame(
+			[ $basic, 'Bearer first', 'Bearer first', 'Bearer first', $basic, 'Bearer second' ],
+			array_column( array_column( $this->requests, 'headers' ), 'Authorization' )
+		);
+
+		$exchange = $this->requests[0];
+		$this->assertSame( 'POST', $exchange['method'] );
+		$this->assertSame( {{class}}::TOKEN_URL, $exchange['url'] );
+		$this->assertSame( 'client_credentials', $exchange['body']['grant_type'] );
+		$this->assertSame( {{class}}::SCOPE, $exchange['body']['scope'] ?? '' );
+	}
+
+	/**
+	 * An API that refuses a new token too gets no third try.
+	 */
+	public function test_a_refused_token_is_replaced_once(): void {
+		$token           = self::response( 200, '{"access_token":"refused","expires_in":3600}' );
+		$this->responses = [ $token, self::response( 401 ), $token, self::response( 401 ) ];
+
+		$error = self::token_client()->get( 'events' );
+
+		$this->assertWPError( $error );
+		$this->assertSame( [ 'status' => 401 ], $error->get_error_data() );
+		$this->assertCount( 4, $this->requests );
+	}
+
+	/**
+	 * A token server that works doesn't hide an API that fails.
+	 */
+	public function test_failures_count_although_tokens_are_bought(): void {
+		$token = self::response( 200, '{"access_token":"good","expires_in":3600}' );
+
+		for ( $call = 0; $call < {{class}}::FAILURE_LIMIT; $call++ ) {
+			// The next PHP request has no token when there is no persistent object cache.
+			wp_cache_flush_runtime();
+			$this->responses = [ $token, self::response( 500 ) ];
+			self::token_client()->request( 'POST', 'events' );
+		}
+
+		$error = self::token_client()->request( 'POST', 'events' );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_paused', $error->get_error_code() );
+	}
+
+	/**
+	 * Without a token, nothing is sent to the API.
+	 */
+	public function test_without_a_token_the_api_is_not_called(): void {
+		$this->responses = [ self::response( 401, '{"error":"invalid_client"}' ) ];
+
+		$error = self::token_client()->get( 'events' );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_no_token', $error->get_error_code() );
+		$this->assertSame( [ {{class}}::TOKEN_URL ], array_column( $this->requests, 'url' ) );
+	}
+
+	/**
+	 * Without its secret, the client sends nothing.
+	 */
+	public function test_a_missing_secret_sends_nothing(): void {
+		$client = new class() extends {{class}} {
+
+			public const AUTH               = 'bearer';
+			public const CLIENT_ID_NAME     = 'PHP_VERSION';
+			public const CLIENT_SECRET_NAME = 'NO_SUCH_SECRET';
+		};
+
+		$error = $client->get( 'events' );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'remote_no_secret', $error->get_error_code() );
+		$this->assertSame( [], $this->requests );
+	}
+
+	/**
+	 * An environment variable wins over the constant of the same name.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		putenv( 'PHP_OS_FAMILY=from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		self::token_client()->get( 'events' );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$basic = 'Basic ' . base64_encode( PHP_VERSION . ':from-env' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- HTTP Basic requires it.
+		$this->assertSame( [ 'Authorization' => $basic ], $this->requests[0]['headers'] );
+	}
+
+	/**
+	 * A client that buys tokens. PHP_VERSION and PHP_OS_FAMILY stand in for the ID and secret.
+	 */
+	private static function token_client(): {{class}} {
+		return new class() extends {{class}} {
+
+			public const AUTH               = 'bearer';
+			public const CLIENT_ID_NAME     = 'PHP_VERSION';
+			public const CLIENT_SECRET_NAME = 'PHP_OS_FAMILY';
+		};
+	}
+{{/token_url}}
+	/**
+	 * A client that needs no secret and lives by $clock.
+	 */
+	private static function client(): {{class}} {
+		return new class() extends {{class}} {
+
+			public const AUTH = 'none';
+
+			/**
+			 * Tell the time by the test's clock.
+			 */
+			protected function now(): float {
+				return {{class}}Test::$clock;
+			}
+
+			/**
+			 * Let the time pass at once.
+			 *
+			 * @param int $seconds Seconds to wait.
+			 */
+			protected function wait( int $seconds ): void {
+				{{class}}Test::$clock += $seconds;
+			}
+		};
+	}
+
+	/**
+	 * Make uncached calls, and count the ones the API got.
+	 *
+	 * @param int $calls How many calls to make.
+	 * @return int How many requests were sent.
+	 */
+	private function count_sent( int $calls ): int {
+		$before = count( $this->requests );
+
+		for ( $call = 0; $call < $calls; $call++ ) {
+			self::client()->request( 'POST', 'events' );
+		}
+
+		return count( $this->requests ) - $before;
+	}
+
+	/**
+	 * A fresh answer from the client.
+	 *
+	 * @param mixed $data   Decoded body.
+	 * @param int   $status HTTP status.
+	 * @return array{status: int, data: mixed, stale: bool}
+	 */
+	private static function answer( mixed $data, int $status = 200 ): array {
+		return [
+			'status' => $status,
+			'data'   => $data,
+			'stale'  => false,
+		];
+	}
+
+	/**
+	 * A response in the shape the HTTP API returns.
+	 *
+	 * @param int                   $status  HTTP status.
+	 * @param string                $body    Body.
+	 * @param array<string, string> $headers Headers, with lower-case names.
+	 * @return array<string, mixed>
+	 */
+	private static function response( int $status, string $body = '', array $headers = [] ): array {
+		return [
+			'headers'  => $headers,
+			'body'     => $body,
+			'response' => [
+				'code'    => $status,
+				'message' => '',
+			],
+			'cookies'  => [],
+			'filename' => null,
+		];
+	}
+}

@@ -1,0 +1,430 @@
+<?php
+/**
+ * {{class}}Webhook: receives signed {{name}} webhooks.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ *
+ * @package {{namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{namespace}};
+
+use WP_REST_Request;
+use WP_REST_Response;
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Verifies a signed JSON webhook, stores it, queues it and answers at once.
+ *
+ * The work goes in handle(), which the queue calls, because a sender that times out sends the event again.
+ *
+ * Know these limits:
+ * - Without a signed timestamp, a captured delivery can be replayed once DEDUPE_TTL has passed.
+ * - Two real events with identical bodies within DEDUPE_TTL count as one.
+ * - An object cache can evict a record early, so handle() must be safe to run twice for one event.
+ *
+ * On multisite it works per site: each site receives, remembers and handles its own deliveries.
+ */
+class {{class}}Webhook implements Registrable {
+
+	/**
+	 * Action that handles a queued delivery. Also prefixes everything this class stores.
+	 */
+	public const HOOK = '{{hook_prefix}}_{{hook_name}}_webhook';
+
+	/**
+	 * Environment variable, or constant, holding the shared secret.
+	 */
+	public const SECRET_NAME = '{{secret_prefix}}_{{secret_name}}_WEBHOOK_SECRET';
+
+	/**
+	 * Largest request body accepted, in bytes.
+	 */
+	public const MAX_BODY_BYTES = 1048576;
+
+	/**
+	 * Request header carrying the signature.
+	 *
+	 * @var string
+	 */
+	public const SIGNATURE_HEADER = '{{signature_header}}';
+
+	/**
+	 * Text before each signature in the header, or an empty string.
+	 *
+	 * @var string
+	 */
+	public const SIGNATURE_PREFIX = '{{signature_prefix}}';
+
+	/**
+	 * How the sender encodes the HMAC-SHA256 digest.
+	 *
+	 * @var 'hex'|'base64'
+	 */
+	public const SIGNATURE_ENCODING = '{{signature_encoding}}';
+
+	/**
+	 * The text the sender signs, built from the raw {body} and the {timestamp}.
+	 *
+	 * @var string
+	 */
+	public const SIGNED_PAYLOAD = '{{signed_payload}}';
+
+	/**
+	 * Request header carrying the signed Unix timestamp, or an empty string when none is signed.
+	 *
+	 * Set it to SIGNATURE_HEADER to read the timestamp from the 't=' part of that header.
+	 *
+	 * @var string
+	 */
+	public const TIMESTAMP_HEADER = '{{timestamp_header}}';
+
+	/**
+	 * Seconds the timestamp may differ from now, in either direction.
+	 *
+	 * @var int
+	 */
+	public const TOLERANCE = {{tolerance}};
+
+	/**
+	 * Request header carrying the sender's delivery ID, or an empty string.
+	 *
+	 * @var string
+	 */
+	public const DELIVERY_ID_HEADER = '{{delivery_id_header}}';
+
+	/**
+	 * Request header naming the event, or an empty string.
+	 *
+	 * @var string
+	 */
+	public const EVENT_HEADER = '{{event_header}}';
+
+	/**
+	 * Seconds a delivery is remembered. Keep it at least as long as the sender retries.
+	 */
+	public const DEDUPE_TTL = {{dedupe_ttl}};
+
+	/**
+	 * Do the work for one delivery. Runs from the queue.
+	 *
+	 * If it throws, the delivery stays stored, and running HOOK again with the same ID retries it.
+	 *
+	 * @param array<mixed> $payload The decoded JSON body.
+	 * @param string       $event   Value of EVENT_HEADER, which few senders sign.
+	 */
+	public function handle( array $payload, string $event ): void {
+		// Replace with your webhook logic.
+	}
+
+	/**
+	 * Bind the route and the queued action. Called by the framework Loader.
+	 */
+	public function register_hooks(): void {
+		add_action( 'rest_api_init', [ $this, 'register_route' ] );
+		add_action( self::HOOK, [ $this, 'process' ] );
+	}
+
+	/**
+	 * Register the webhook route.
+	 */
+	public function register_route(): void {
+		register_rest_route(
+			'{{rest_namespace}}/v{{rest_version}}',
+			'/webhooks/{{route}}',
+			[
+				'methods'             => 'POST',
+				'callback'            => [ $this, 'receive' ],
+				'permission_callback' => [ $this, 'verify_signature' ],
+			]
+		);
+	}
+
+	/**
+	 * Accept only deliveries signed with the shared secret.
+	 *
+	 * @param \WP_REST_Request $request The incoming delivery.
+	 * @return bool True when a signature matches and any timestamp is recent.
+	 */
+	public function verify_signature( WP_REST_Request $request ): bool {
+		$secret = $this->get_secret();
+
+		// Anyone can sign with an empty secret.
+		if ( '' === $secret ) {
+			return false;
+		}
+
+		$header    = (string) $request->get_header( static::SIGNATURE_HEADER );
+		$timestamp = 0 === strcasecmp( static::TIMESTAMP_HEADER, static::SIGNATURE_HEADER )
+			? ( $this->header_parts( $header, 't=' )[0] ?? '' )
+			: (string) $request->get_header( static::TIMESTAMP_HEADER );
+
+		if ( '' !== static::TIMESTAMP_HEADER
+			&& ( ! ctype_digit( $timestamp ) || abs( time() - (int) $timestamp ) > static::TOLERANCE )
+		) {
+			return false;
+		}
+
+		$signed   = strtr(
+			static::SIGNED_PAYLOAD,
+			[
+				'{timestamp}' => $timestamp,
+				'{body}'      => $request->get_body(),
+			]
+		);
+		$digest   = hash_hmac( 'sha256', $signed, $secret, true );
+		$expected = 'base64' === static::SIGNATURE_ENCODING ? base64_encode( $digest ) : bin2hex( $digest );
+
+		// A sender rolling its secret sends one signature per secret.
+		foreach ( $this->header_parts( $header, static::SIGNATURE_PREFIX ) as $signature ) {
+			if ( hash_equals( $expected, $signature ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Store and queue a verified delivery, once.
+	 *
+	 * The body is always checked for a repeat. The delivery ID is only an extra check: a sender that
+	 * signs just the body doesn't sign its ID, so a captured request can be sent again with a new one.
+	 *
+	 * @param \WP_REST_Request $request The verified delivery.
+	 * @return \WP_REST_Response|\WP_Error 202 when queued, 200 for a repeat, or an error.
+	 */
+	public function receive( WP_REST_Request $request ): WP_REST_Response|\WP_Error {
+		$body = $request->get_body();
+
+		if ( strlen( $body ) > self::MAX_BODY_BYTES ) {
+			return new \WP_Error( 'rest_payload_too_large', __( 'The webhook payload is too large.', '{{text_domain}}' ), [ 'status' => 413 ] );
+		}
+
+		// An object, or an array for senders that post events in batches.
+		if ( ! is_array( json_decode( $body, true ) ) ) {
+			return new \WP_Error( 'rest_invalid_json', __( 'The webhook payload is not a JSON object or array.', '{{text_domain}}' ), [ 'status' => 400 ] );
+		}
+
+		$id          = hash( 'sha256', $body );
+		$records     = [ $id ];
+		$delivery_id = (string) $request->get_header( static::DELIVERY_ID_HEADER );
+
+		if ( '' !== $delivery_id ) {
+			$records[] = hash( 'sha256', "id:{$delivery_id}" );
+		}
+
+		foreach ( $records as $record ) {
+			if ( ! $this->claim( $record ) ) {
+				return new WP_REST_Response( [ 'status' => 'duplicate' ], 200 );
+			}
+		}
+
+		if ( ! $this->store_and_queue( $id, (string) $request->get_header( static::EVENT_HEADER ), $body ) ) {
+			// Without this, the sender's retry would be answered as a repeat.
+			foreach ( $records as $record ) {
+				$this->release( $record );
+			}
+
+			return new \WP_Error( 'rest_webhook_not_queued', __( 'The webhook could not be queued. Retry later.', '{{text_domain}}' ), [ 'status' => 503 ] );
+		}
+
+		return new WP_REST_Response( [ 'status' => 'queued' ], 202 );
+	}
+
+	/**
+	 * Handle a stored delivery and delete it. Called by the queue.
+	 *
+	 * @param string $id The delivery's ID.
+	 */
+	public function process( string $id ): void {
+		delete_option( self::HOOK . '_waiting_' . $id );
+		$this->requeue_lost();
+
+		$delivery = $this->read_option( self::HOOK . '_' . $id );
+
+		// Already handled.
+		if ( ! is_array( $delivery ) ) {
+			return;
+		}
+
+		$this->handle( json_decode( $delivery['body'], true ), $delivery['event'] );
+
+		delete_option( self::HOOK . '_' . $id );
+	}
+
+	/**
+	 * Read the shared secret from an environment variable, or from a constant when that isn't set.
+	 *
+	 * @return string The secret, or an empty string when none is set.
+	 */
+	protected function get_secret(): string {
+		// Without true, a visitor's request header could pose as a variable named HTTP_*.
+		$secret = (string) ( function_exists( 'vip_get_env_var' ) ? vip_get_env_var( static::SECRET_NAME, '' ) : getenv( static::SECRET_NAME, true ) );
+
+		if ( '' === $secret && defined( static::SECRET_NAME ) ) {
+			$secret = (string) constant( static::SECRET_NAME );
+		}
+
+		return $secret;
+	}
+
+	/**
+	 * Split a signature header on commas and return the parts that start with a prefix, without it.
+	 *
+	 * @param string $header Header value, such as 't=1700000000,v1=abc,v1=def'.
+	 * @param string $prefix Prefix to look for. An empty one matches every part.
+	 * @return list<string>
+	 */
+	private function header_parts( string $header, string $prefix ): array {
+		$parts = [];
+
+		foreach ( array_map( 'trim', explode( ',', $header ) ) as $part ) {
+			if ( str_starts_with( $part, $prefix ) ) {
+				$parts[] = substr( $part, strlen( $prefix ) );
+			}
+		}
+
+		return $parts;
+	}
+
+	/**
+	 * Record a delivery as seen.
+	 *
+	 * A persistent object cache gives an atomic add. Without one the object cache lasts only for the
+	 * current request, so the record goes in a transient.
+	 *
+	 * A failed write is not a repeat. Answering it as one would lose the event, so each branch reads
+	 * the record back before it says so.
+	 *
+	 * @param string $record Hash of the body or of the delivery ID.
+	 * @return bool False when it was already recorded.
+	 */
+	private function claim( string $record ): bool {
+		if ( wp_using_ext_object_cache() ) {
+			$added = wp_cache_add( $record, 1, self::HOOK, self::DEDUPE_TTL ); // phpcs:ignore WordPressVIPMinimum.Performance.LowExpiryCacheTime.CacheTimeUndetermined -- Set by the constant above.
+
+			return $added || false === wp_cache_get( $record, self::HOOK, true );
+		}
+
+		$transient = self::HOOK . '_' . $record;
+
+		if ( false !== get_transient( $transient ) ) {
+			return false;
+		}
+
+		return set_transient( $transient, 1, self::DEDUPE_TTL )
+			|| false === $this->read_option( '_transient_' . $transient );
+	}
+
+	/**
+	 * Forget a record.
+	 *
+	 * @param string $record Hash of the body or of the delivery ID.
+	 */
+	private function release( string $record ): void {
+		if ( wp_using_ext_object_cache() ) {
+			wp_cache_delete( $record, self::HOOK );
+
+			return;
+		}
+
+		delete_transient( self::HOOK . '_' . $record );
+	}
+
+	/**
+	 * Store the delivery and queue its ID.
+	 *
+	 * Only the ID is queued, because Action Scheduler refuses arguments over 8000 characters. The
+	 * delivery is an option, not a transient, because an object cache can evict a transient after the
+	 * sender was told the event arrived.
+	 *
+	 * @param string $id    The delivery's ID.
+	 * @param string $event Value of EVENT_HEADER.
+	 * @param string $body  Raw request body.
+	 * @return bool True when it is stored and queued.
+	 */
+	private function store_and_queue( string $id, string $event, string $body ): bool {
+		$option = self::HOOK . '_' . $id;
+		$added  = add_option( $option, compact( 'event', 'body' ), '', false );
+
+		// Not added, but there: an earlier copy of this delivery, whose handle() threw or has yet to run.
+		if ( ! $added && false === $this->read_option( $option ) ) {
+			return false;
+		}
+
+		if ( $this->queue( $id ) ) {
+			return true;
+		}
+
+		if ( $added ) {
+			delete_option( $option );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Queue a delivery's ID on HOOK, through Action Scheduler when it is loaded and WP-Cron otherwise.
+	 *
+	 * @param string $id The delivery's ID.
+	 * @return bool True when it is queued.
+	 */
+	private function queue( string $id ): bool {
+		if ( function_exists( 'as_enqueue_async_action' ) ) {
+			return 0 < as_enqueue_async_action( self::HOOK, [ $id ] );
+		}
+
+		// Kept until the event runs, for requeue_lost().
+		add_option( self::HOOK . '_waiting_' . $id, 1, '', false );
+
+		$scheduled = wp_schedule_single_event( time(), self::HOOK, [ $id ], true );
+
+		// WP-Cron refuses an ID that is already pending, which means it is queued.
+		return true === $scheduled
+			|| ( is_wp_error( $scheduled ) && 'duplicate_event' === $scheduled->get_error_code() );
+	}
+
+	/**
+	 * Queue the waiting deliveries again, in case WP-Cron lost their events.
+	 *
+	 * WP-Cron keeps every event in one option, so requests that arrive together overwrite each
+	 * other's events. This runs with each delivery, and WP-Cron refuses the ones still pending.
+	 */
+	private function requeue_lost(): void {
+		global $wpdb;
+
+		$prefix  = self::HOOK . '_waiting_';
+		$pattern = $wpdb->esc_like( $prefix ) . str_repeat( '_', 64 );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery -- WordPress has no function that finds options by prefix.
+		$options = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s LIMIT 100", $pattern ) );
+
+		foreach ( $options as $option ) {
+			$this->queue( substr( $option, strlen( $prefix ) ) );
+		}
+	}
+
+	/**
+	 * Read an option without trusting core's cached list of missing options.
+	 *
+	 * That list can still name an option that a parallel request has just added.
+	 *
+	 * @param string $name Option name.
+	 * @return mixed The value, or false when the option doesn't exist.
+	 */
+	private function read_option( string $name ): mixed {
+		$value = get_option( $name );
+
+		if ( false === $value ) {
+			wp_cache_delete( 'notoptions', 'options' );
+			$value = get_option( $name );
+		}
+
+		return $value;
+	}
+}

@@ -1,0 +1,114 @@
+{
+	"slug": "elasticpress",
+	"category": "integration",
+	"name": "ElasticPress query offload",
+	"description": "Adds a Registrable that sends heavy meta and taxonomy queries on one post type to an ElasticPress index, on any host that runs ElasticPress, VIP Search included. Indexes the post type even when it isn't public, along with the meta keys and facet taxonomies you list. Fires an action when a query sent to the index falls back to MySQL, which otherwise happens silently. Does nothing while ElasticPress isn't loaded.",
+	"source": "template",
+	"wizard_step": "integrations",
+	"inputs": [
+		{
+			"key": "namespace",
+			"description": "PSR-4 namespace for the service class. Default 'Inc\\Services' matches the rtCamp skeleton.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Services"
+		},
+		{
+			"key": "base_path",
+			"description": "Directory for the service file. Default 'includes/Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Services"
+		},
+		{
+			"key": "tests_namespace",
+			"description": "PSR-4 namespace for the test class. Default 'Inc\\Tests\\Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Tests\\Services"
+		},
+		{
+			"key": "tests_path",
+			"description": "Directory for the test file. Default 'tests/Services'.",
+			"discover_from": "composer.json:autoload-dev.psr-4",
+			"default": "tests/Services"
+		},
+		{
+			"key": "name",
+			"description": "Logical service name, e.g. 'event-search'. Normalised to a PascalCase class name and used in the fallback action name.",
+			"required": true
+		},
+		{
+			"key": "class",
+			"description": "PascalCase class name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "pascal-case"
+		},
+		{
+			"key": "post_type",
+			"description": "Post type whose heavy queries are offloaded, written into the POST_TYPE constant. It doesn't have to be public.",
+			"default": "post"
+		},
+		{
+			"key": "meta_keys",
+			"description": "Post meta keys your queries filter by, comma-separated, e.g. 'event_date, _event_venue'. Written into the META_KEYS constant. A main query that uses any other key stays on MySQL.",
+			"default": ""
+		},
+		{
+			"key": "meta_keys_list",
+			"description": "META_KEYS as a quoted list, derived from meta_keys.",
+			"discover_from": "input:meta_keys",
+			"transform": "neon-list"
+		},
+		{
+			"key": "facet_taxonomies",
+			"description": "Taxonomies to offer as facets (term counts next to the results), comma-separated, e.g. 'event_type'. Written into the FACET_TAXONOMIES constant. The facet code is left out when this is empty.",
+			"default": ""
+		},
+		{
+			"key": "facet_taxonomies_list",
+			"description": "FACET_TAXONOMIES as a quoted list, derived from facet_taxonomies.",
+			"discover_from": "input:facet_taxonomies",
+			"transform": "neon-list"
+		},
+		{
+			"key": "text_domain",
+			"description": "Plugin or theme slug. Only used to prefix the fallback action name.",
+			"discover_from": "plugin-header:text-domain",
+			"default": "my-plugin"
+		},
+		{
+			"key": "hook_prefix",
+			"description": "Prefix for the fallback action name, derived from text_domain.",
+			"discover_from": "input:text_domain",
+			"transform": "snake-case"
+		},
+		{
+			"key": "hook_name",
+			"description": "Service part of the fallback action name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "snake-case"
+		}
+	],
+	"files": [
+		{
+			"src": "templates/elasticpress.php.mustache",
+			"dest": "{{base_path}}/{{class}}.php"
+		}
+	],
+	"wiring": [
+		{
+			"target_file": "{{base_path}}/../Modules/Services.php",
+			"anchor": "// scaffold:wp/registrable:classes",
+			"snippet_template": "\\{{namespace}}\\{{class}}::class,",
+			"description": "Add the class to a Services module so the framework Loader instantiates it and calls register_hooks(). If no suitable module exists, scaffold one first via `wp-tooling add wp/module --name=Services --kind=registrable`."
+		}
+	],
+	"tests": [
+		{
+			"src": "templates/test.php.mustache",
+			"dest": "{{tests_path}}/{{class}}Test.php",
+			"framework": "phpunit"
+		}
+	],
+	"composer_dependencies": {
+		"rtcamp/wp-primitives": "^2.0"
+	}
+}

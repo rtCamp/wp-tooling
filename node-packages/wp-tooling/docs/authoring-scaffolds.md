@@ -315,6 +315,8 @@ Use nesting when a scaffold has multiple variants of the same concept (PHPCS sta
 
 `wp` holds the framework-shaped kinds (a CPT, a REST controller, a CLI command). `wp-api` holds scaffolds that customise a **modern WordPress core API** — code whose shape is dictated by core's own hooks and which must be guarded against the WordPress version that introduced them (`wp-api/speculation`, Speculation Rules, WP 6.8; `wp-api/block-bindings` and `wp-api/script-module`, both WP 6.5). Those pair with `"wizard_step": "wp-apis"`.
 
+`integration` holds code that connects a project to a **service or plugin outside WordPress core** (`integration/elasticpress`, `integration/remote-client`, `integration/tag-manager`, `integration/webhook`). Those pair with `"wizard_step": "integrations"`. The generated class holds all of its logic rather than extending a base class, works on any host, and uses a WordPress VIP helper only when it exists. Prefer a scaffold here only when the output is code the project owns and changes; configuring an existing plugin belongs in a skill.
+
 A block stays in `wp` even when its behaviour comes from a modern core API: `wp/block-interactive` uses the Interactivity API, but what it generates is a block directory, so it sits beside `wp/block-dynamic` and shares its wiring anchor rather than opening a `block` category.
 
 ---
@@ -427,6 +429,10 @@ Look at these existing scaffolds when authoring a new one:
 | Block with `block.json` + framework class | `wp/block-dynamic` |
 | Block with `render.php` + a `viewScriptModule` store | `wp/block-interactive` |
 | Workflow / YAML scaffold with secrets | `ci/cd-wporg` |
+| Service class with no wiring, instantiated by its callers | `integration/remote-client` |
+| Comma-separated input rendered as a PHP array (`neon-list`) | `integration/tag-manager` (`allowed_hosts`), `integration/elasticpress` (`meta_keys`, empty by default) |
+| Choice made at runtime, since a template can't branch on an input's value | `integration/remote-client` (`AUTH`), `integration/tag-manager` (`CONSENT`) |
+| Optional code that isn't generated when its input is empty or `false` | `integration/remote-client` (`token_url`), `wp/security-hardening` (`disable_xmlrpc`) |
 | Scaffold hosted in another repo (sources + index) | `scaffolds/sources.json` + `tests/fixtures/scaffolds-sources/sources.json` |
 
 Copy the closest match, rename, adjust. Most scaffolds are 20-50 lines of JSON plus one template file plus a test stub.

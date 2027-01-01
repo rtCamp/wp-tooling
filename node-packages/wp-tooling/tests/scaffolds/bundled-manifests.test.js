@@ -15,6 +15,9 @@
  *   - the modern WP API scaffolds (wp/block-interactive, wp-api/block-bindings,
  *     wp-api/script-module) render every file of their layout, in order, and
  *     reuse an existing wiring anchor rather than minting a new one
+ *   - integration/* and wp/security-hardening render into the project's PSR-4
+ *     root, write list inputs as PHP arrays, leave out the code of an option
+ *     that is off, and refuse to guess an input only the project knows
  *   - utility/* are source: package — zero files, a Composer dep and one
  *     accessor snippet, with context_slug discovered from composer.json:name
  *   - lint/phpcs/full and lint/phpcs/core extend rtCampWP and rtCampWP-Basic,
@@ -494,6 +497,169 @@ describe('wp-api/script-module', () => {
 				allowed: ['wp_enqueue_scripts', 'enqueue_block_assets'],
 			},
 		]);
+	});
+});
+
+describe('integration/* and wp/security-hardening', () => {
+	const SERVICES = {
+		targetFile: 'inc/Modules/Services.php',
+		anchor: '// scaffold:wp/registrable:classes',
+	};
+	const TAG_MANAGER = {
+		container_id: 'GTM-ABC123',
+		allowed_hosts: 'example.com, www.example.com',
+		consent: 'cmp',
+	};
+	const REMOTE_CLIENT = {
+		name: 'events',
+		base_url: 'https://api.example.com',
+		auth: 'bearer',
+	};
+	const WEBHOOK = { name: 'orders', rest_namespace: 'acme' };
+
+	async function generate(id, inputs) {
+		const cwd = makeIncProject();
+		const result = await registry.execute(id, inputs, { cwd });
+		return {
+			result,
+			php: fs.readFileSync(
+				path.join(cwd, result.engine.wrote[0]),
+				'utf8'
+			),
+		};
+	}
+
+	it.each([
+		[
+			'integration/elasticpress',
+			{ name: 'event-search' },
+			'Services/EventSearch',
+			SERVICES,
+		],
+		[
+			'integration/tag-manager',
+			TAG_MANAGER,
+			'Services/TagManager',
+			SERVICES,
+		],
+		[
+			'integration/webhook',
+			{ name: 'crm contacts', rest_namespace: 'acme' },
+			'Rest/CrmContactsWebhook',
+			{
+				targetFile: 'inc/Modules/Rest.php',
+				anchor: '// scaffold:wp/rest:classes',
+			},
+		],
+		['wp/security-hardening', {}, 'Services/SecurityHardening', SERVICES],
+	])('%s wires its class into the project', async (id, inputs, file, to) => {
+		const { result } = await generate(id, inputs);
+
+		expect(result.engine.wrote).toEqual([`inc/${file}.php`]);
+		expect(result.ai.tests[0].path).toBe(`tests/php/${file}Test.php`);
+		expect(result.ai.wiring).toHaveLength(1);
+		expect(result.ai.wiring[0]).toMatchObject({
+			...to,
+			snippet: `\\Acme\\Blog\\${file.replace('/', '\\')}::class,`,
+		});
+	});
+
+	it('integration/remote-client needs neither wiring nor a Composer package', async () => {
+		const { result } = await generate(
+			'integration/remote-client',
+			REMOTE_CLIENT
+		);
+
+		expect(result.engine.wrote).toEqual(['inc/Services/Events.php']);
+		expect(result.ai.tests[0].path).toBe(
+			'tests/php/Services/EventsTest.php'
+		);
+		expect(result.ai.wiring).toEqual([]);
+		expect(result.developer.install.composer).toEqual({});
+	});
+
+	it('writes comma-separated inputs as PHP arrays', async () => {
+		const tagManager = await generate(
+			'integration/tag-manager',
+			TAG_MANAGER
+		);
+		expect(tagManager.php).toContain(
+			"const ALLOWED_HOSTS = [ 'example.com', 'www.example.com' ];"
+		);
+		expect(tagManager.php).toContain(
+			"const ENVIRONMENTS = [ 'production' ];"
+		);
+
+		const search = await generate('integration/elasticpress', {
+			name: 'event-search',
+			meta_keys: 'event_date, _event_venue',
+		});
+		expect(search.php).toContain(
+			"const META_KEYS = [ 'event_date', '_event_venue' ];"
+		);
+		expect(search.php).not.toContain('FACET_TAXONOMIES');
+	});
+
+	it.each([
+		[
+			'integration/remote-client',
+			REMOTE_CLIENT,
+			{ token_url: 'https://auth.example.com/token' },
+			'const TOKEN_URL',
+		],
+		['wp/security-hardening', {}, { hsts: 'true' }, 'const HSTS'],
+		[
+			'wp/security-hardening',
+			{},
+			{ disable_xmlrpc: 'true' },
+			'xmlrpc_enabled',
+		],
+	])(
+		'%s leaves out an option until it is set',
+		async (id, base, on, code) => {
+			expect((await generate(id, base)).php).not.toContain(code);
+			expect((await generate(id, { ...base, ...on })).php).toContain(
+				code
+			);
+		}
+	);
+
+	it.each([
+		[
+			'integration/tag-manager',
+			{},
+			['container_id', 'allowed_hosts', 'consent'],
+		],
+		['integration/remote-client', { name: 'events' }, ['base_url', 'auth']],
+		['integration/webhook', { name: 'orders' }, ['rest_namespace']],
+	])('%s asks for what it cannot know', async (id, inputs, missing) => {
+		await expect(
+			registry.execute(id, inputs, { dryRun: true, cwd: makeTmpDir() })
+		).rejects.toMatchObject({ code: 'EMISSINGINPUT', missing });
+	});
+
+	it.each([
+		['integration/tag-manager', 'consent', 'none', TAG_MANAGER],
+		['integration/remote-client', 'auth', 'digest', REMOTE_CLIENT],
+		// These are written into PHP without quotes, so a typo would break the file.
+		['integration/remote-client', 'cache_ttl', '15m', REMOTE_CLIENT],
+		['integration/remote-client', 'stale_ttl', '1d', REMOTE_CLIENT],
+		['integration/remote-client', 'max_pause', '5m', REMOTE_CLIENT],
+		['integration/webhook', 'tolerance', '5m', WEBHOOK],
+		['integration/webhook', 'dedupe_ttl', '3d', WEBHOOK],
+		['integration/webhook', 'signature_encoding', 'base32', WEBHOOK],
+		['wp/security-hardening', 'csp_mode', 'strict', {}],
+	])('%s rejects an unknown %s', async (id, key, value, inputs) => {
+		await expect(
+			registry.execute(
+				id,
+				{ ...inputs, [key]: value },
+				{ dryRun: true, cwd: makeTmpDir() }
+			)
+		).rejects.toMatchObject({
+			code: 'EINVALIDINPUT',
+			invalid: [{ key, value }],
+		});
 	});
 });
 

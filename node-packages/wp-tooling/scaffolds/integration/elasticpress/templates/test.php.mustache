@@ -1,0 +1,336 @@
+<?php
+/**
+ * Tests for {{namespace}}\{{class}}.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ *
+ * @package {{tests_namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{tests_namespace}};
+
+use {{namespace}}\{{class}};
+use WP_Post;
+use WP_Query;
+use WP_UnitTestCase;
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Class {{class}}Test
+ *
+ * Runs without a search server. Most tests use search(), a copy of the class with ElasticPress
+ * "loaded" and every constant filled in, so they hold for whatever values it was scaffolded with.
+ *
+ * @covers \{{namespace}}\{{class}}
+ */
+final class {{class}}Test extends WP_UnitTestCase {
+
+	/**
+	 * The class is a Registrable, so the framework Loader boots it.
+	 */
+	public function test_implements_registrable(): void {
+		$this->assertInstanceOf( Registrable::class, new {{class}}() );
+	}
+
+	/**
+	 * The hooks are bound before ElasticPress loads, and change nothing if it never does.
+	 */
+	public function test_binds_its_hooks_but_does_nothing_without_a_search_backend(): void {
+		$search = new {{class}}();
+		$search->register_hooks();
+
+		$this->assertNotFalse( has_action( 'pre_get_posts', [ $search, 'offload' ] ) );
+		$this->assertNotFalse( has_filter( 'posts_pre_query', [ $search, 'report_fallback' ] ) );
+
+		add_action(
+			'pre_get_posts',
+			static function ( WP_Query $query ): void {
+				$query->set( 'post_type', {{class}}::POST_TYPE );
+				$query->set(
+					'tax_query',
+					[
+						[
+							'taxonomy' => 'category',
+							'terms'    => 1,
+						],
+					]
+				);
+			}
+		);
+		$this->go_to( home_url( '/' ) );
+
+		$backend_loaded = defined( 'EP_VERSION' );
+		$reported       = 0 < self::fallbacks_from( {{class}}::POST_TYPE, true );
+
+		$this->assertSame( $backend_loaded, (bool) $GLOBALS['wp_query']->get( 'ep_integrate' ) );
+		$this->assertSame( $backend_loaded, $reported );
+	}
+
+	/**
+	 * A main query that another callback filters by meta at the default priority goes to the index.
+	 */
+	public function test_offloads_a_filtered_main_query(): void {
+		self::search()->register_hooks();
+		self::filter_main_query_by_meta();
+
+		$this->go_to( home_url( '/' ) );
+
+		$this->assertTrue( $GLOBALS['wp_query']->get( 'ep_integrate' ) );
+	}
+
+	/**
+	 * A term archive URL leaves post_type empty and filters through the parsed tax_query, never the
+	 * tax_query query var. It goes to the index all the same.
+	 */
+	public function test_offloads_a_term_archive_of_the_post_type(): void {
+		register_post_type( 'offload_book', [ 'public' => true ] );
+		register_taxonomy( 'offload_genre', 'offload_book', [ 'public' => true ] );
+		self::factory()->term->create(
+			[
+				'taxonomy' => 'offload_genre',
+				'slug'     => 'fiction',
+			]
+		);
+		self::search()->register_hooks();
+
+		$this->go_to( add_query_arg( 'offload_genre', 'fiction', home_url( '/' ) ) );
+
+		$this->assertTrue( $GLOBALS['wp_query']->is_tax( 'offload_genre' ) );
+		$this->assertTrue( $GLOBALS['wp_query']->get( 'ep_integrate' ) );
+	}
+
+	/**
+	 * Category and tag archives query posts, and a search queries every type.
+	 */
+	public function test_resolves_the_post_type_an_archive_queries(): void {
+		$search   = new {{class}}();
+		$category = new WP_Query();
+		$searched = new WP_Query();
+
+		$category->parse_query( 'cat=1' );
+		$searched->parse_query( 's=book&cat=1' );
+
+		$this->assertSame( 'post' === {{class}}::POST_TYPE, $search->should_offload( $category ) );
+		$this->assertFalse( $search->should_offload( $searched ) );
+	}
+
+	/**
+	 * A secondary query is never changed, however it is filtered: it opts in where it is built.
+	 */
+	public function test_leaves_secondary_queries_alone(): void {
+		$query = self::meta_query_on( 'offload_book', 'offload_date' );
+
+		self::search()->offload( $query );
+
+		$this->assertSame( '', $query->get( 'ep_integrate' ) );
+	}
+
+	/**
+	 * Only filtered queries on the post type are picked, and only when the index holds their meta keys.
+	 */
+	public function test_should_offload_picks_queries_the_index_can_answer(): void {
+		$search     = self::search();
+		$unfiltered = new WP_Query();
+		$unfiltered->set( 'post_type', 'offload_book' );
+
+		$this->assertTrue( $search->should_offload( self::meta_query_on( 'offload_book', 'offload_date' ) ) );
+		$this->assertFalse( $search->should_offload( self::meta_query_on( 'offload_book', 'offload_unindexed' ) ) );
+		$this->assertFalse( $search->should_offload( self::meta_query_on( 'offload_other', 'offload_date' ) ) );
+		$this->assertFalse( $search->should_offload( $unfiltered ) );
+	}
+
+	/**
+	 * A query on the post type that asked for the index is announced when MySQL runs it instead.
+	 */
+	public function test_reports_a_fallback(): void {
+		self::search()->register_hooks();
+
+		$this->assertSame( 1, self::fallbacks_from( 'offload_book', true ) );
+		$this->assertSame( 1, self::fallbacks_from( 'offload_book', 1 ) );
+
+		$this->assertSame( 0, self::fallbacks_from( 'offload_book', 'false' ) );
+		$this->assertSame( 0, self::fallbacks_from( 'offload_book', '' ) );
+		$this->assertSame( 0, self::fallbacks_from( 'offload_other', true ) );
+	}
+
+	/**
+	 * A query the index answered is not a fallback, not even when it found nothing.
+	 */
+	public function test_does_not_report_a_query_the_index_answered(): void {
+		self::search()->register_hooks();
+		add_filter( 'posts_pre_query', '__return_empty_array' );
+
+		$this->assertSame( 0, self::fallbacks_from( 'offload_book', true ) );
+	}
+
+	/**
+	 * A post type that isn't public is indexed next to the ones ElasticPress picked.
+	 */
+	public function test_indexes_the_post_type(): void {
+		$this->assertSame(
+			[
+				'page'         => 'page',
+				'offload_book' => 'offload_book',
+			],
+			self::search()->index_post_type( [ 'page' => 'page' ] )
+		);
+	}
+
+	/**
+	 * META_KEYS are added in whichever format the allowed keys arrived in.
+	 */
+	public function test_indexes_meta_keys_in_the_format_they_arrive_in(): void {
+		$search = self::search();
+		$book   = self::unsaved_post( 'offload_book' );
+
+		$this->assertSame(
+			[ 'existing', 'offload_date', '_offload_venue' ],
+			$search->index_meta_keys( [ 'existing', 'offload_date' ], $book )
+		);
+		$this->assertSame(
+			[
+				'existing'       => true,
+				'offload_date'   => true,
+				'_offload_venue' => true,
+			],
+			$search->index_meta_keys( [ 'existing' => true ], $book )
+		);
+	}
+
+	/**
+	 * Other post types keep their own keys, and "allow all" stays "allow all".
+	 */
+	public function test_leaves_other_meta_keys_alone(): void {
+		$search = self::search();
+
+		$this->assertSame( [ 'existing' ], $search->index_meta_keys( [ 'existing' ], self::unsaved_post( 'offload_other' ) ) );
+		$this->assertSame( [ 'existing' ], $search->index_meta_keys( [ 'existing' ], null ) );
+		$this->assertTrue( $search->index_meta_keys( true, self::unsaved_post( 'offload_book' ) ) );
+	}{{#facet_taxonomies_list}}
+
+	/**
+	 * Facets are keyed by taxonomy name, which ElasticPress turns into the indexed field name.
+	 */
+	public function test_offers_facets_on_an_offloaded_main_query(): void {
+		register_taxonomy( 'offload_genre', 'offload_book', [ 'public' => false ] );
+		$search = self::search();
+		self::filter_main_query_by_meta();
+
+		$this->go_to( home_url( '/' ) );
+
+		$this->assertSame( [ 'offload_genre' => get_taxonomy( 'offload_genre' ) ], $search->offer_facet_taxonomies( [] ) );
+	}
+
+	/**
+	 * On any other main query the list stays as it was.
+	 */
+	public function test_does_not_offer_facets_on_other_main_queries(): void {
+		register_taxonomy( 'offload_genre', 'offload_book', [ 'public' => false ] );
+
+		$this->go_to( home_url( '/' ) );
+
+		$this->assertSame( [], self::search()->offer_facet_taxonomies( [] ) );
+	}
+
+	/**
+	 * A facet taxonomy is indexed even when it isn't public, on the post type only.
+	 */
+	public function test_indexes_facet_taxonomies_on_the_post_type(): void {
+		register_taxonomy( 'offload_genre', 'offload_book', [ 'public' => false ] );
+		$search = self::search();
+		$genre  = get_taxonomy( 'offload_genre' );
+
+		$this->assertSame( [ $genre ], $search->index_facet_taxonomies( [], self::unsaved_post( 'offload_book' ) ) );
+		$this->assertSame( [ $genre ], $search->index_facet_taxonomies( [ $genre ], self::unsaved_post( 'offload_book' ) ) );
+		$this->assertSame( [], $search->index_facet_taxonomies( [], self::unsaved_post( 'offload_other' ) ) );
+	}{{/facet_taxonomies_list}}
+
+	/**
+	 * The class with ElasticPress "loaded" and every constant filled in.
+	 */
+	private static function search(): {{class}} {
+		return new class() extends {{class}} {
+
+			public const POST_TYPE = 'offload_book';
+
+			public const META_KEYS = [ 'offload_date', '_offload_venue' ];{{#facet_taxonomies_list}}
+
+			// No test registers the second one, so it has to be skipped.
+			public const FACET_TAXONOMIES = [ 'offload_genre', 'offload_missing' ];{{/facet_taxonomies_list}}
+
+			/**
+			 * Stands in for the EP_VERSION constant, which can't be undefined again.
+			 */
+			protected function has_backend(): bool {
+				return true;
+			}
+		};
+	}
+
+	/**
+	 * Filter the next main query by an indexed meta key, the way a theme does.
+	 */
+	private static function filter_main_query_by_meta(): void {
+		add_action(
+			'pre_get_posts',
+			static function ( WP_Query $query ): void {
+				if ( $query->is_main_query() ) {
+					self::meta_query_on( 'offload_book', 'offload_date', $query );
+				}
+			}
+		);
+	}
+
+	/**
+	 * Point a query at one post type and filter it by one meta key, without running it.
+	 *
+	 * @param string    $post_type Post type to query.
+	 * @param string    $meta_key  Meta key to filter by.
+	 * @param \WP_Query $query     The query to change. Default a new one.
+	 */
+	private static function meta_query_on( string $post_type, string $meta_key, WP_Query $query = new WP_Query() ): WP_Query {
+		$query->set( 'post_type', $post_type );
+		$query->set(
+			'meta_query',
+			[
+				[
+					'key'   => $meta_key,
+					'value' => 'example',
+				],
+			]
+		);
+
+		return $query;
+	}
+
+	/**
+	 * How often a query announces that MySQL ran it instead of the index.
+	 *
+	 * @param string $post_type    Post type to query.
+	 * @param mixed  $ep_integrate Whether the query asks for the index.
+	 */
+	private static function fallbacks_from( string $post_type, mixed $ep_integrate ): int {
+		$before = did_action( {{class}}::FALLBACK_ACTION );
+		new WP_Query(
+			[
+				'post_type'    => $post_type,
+				'ep_integrate' => $ep_integrate,
+			]
+		);
+
+		return did_action( {{class}}::FALLBACK_ACTION ) - $before;
+	}
+
+	/**
+	 * A post of the given type that isn't in the database.
+	 *
+	 * @param string $post_type Post type.
+	 */
+	private static function unsaved_post( string $post_type ): WP_Post {
+		return new WP_Post( (object) [ 'post_type' => $post_type ] );
+	}
+}

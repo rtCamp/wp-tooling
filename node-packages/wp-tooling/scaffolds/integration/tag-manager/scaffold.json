@@ -1,0 +1,139 @@
+{
+	"slug": "tag-manager",
+	"category": "integration",
+	"name": "Google Tag Manager",
+	"description": "Adds a Registrable that prints Google Tag Manager's loader early in wp_head, only on the environments and hostnames you list and only as consent allows: through the WP Consent API, Google's Consent Mode v2, or a consent banner that unblocks the tag itself. Stays out of the admin, feeds, previews and the customizer, and prints nothing when GTM4WP or Site Kit already adds a container. The container ID is filterable, so each site of a network can return its own.",
+	"source": "template",
+	"wizard_step": "integrations",
+	"inputs": [
+		{
+			"key": "namespace",
+			"description": "PSR-4 namespace for the service class. Default 'Inc\\Services' matches the rtCamp skeleton.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Services"
+		},
+		{
+			"key": "base_path",
+			"description": "Directory for the service file. Default 'includes/Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Services"
+		},
+		{
+			"key": "tests_namespace",
+			"description": "PSR-4 namespace for the test class. Default 'Inc\\Tests\\Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Tests\\Services"
+		},
+		{
+			"key": "tests_path",
+			"description": "Directory for the test file. Default 'tests/Services'.",
+			"discover_from": "composer.json:autoload-dev.psr-4",
+			"default": "tests/Services"
+		},
+		{
+			"key": "name",
+			"description": "Logical service name. Normalised to a PascalCase class name and used in the filter name.",
+			"default": "tag-manager"
+		},
+		{
+			"key": "class",
+			"description": "PascalCase class name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "pascal-case"
+		},
+		{
+			"key": "container_id",
+			"description": "GTM container ID, e.g. 'GTM-ABC123', written into the CONTAINER_ID constant. An ID in any other shape prints nothing.",
+			"required": true,
+			"transform": "php-escape"
+		},
+		{
+			"key": "allowed_hosts",
+			"description": "Hostnames GTM may load on, comma-separated, e.g. 'example.com, www.example.com'. Lowercase, without a scheme, port or path. Checked in the browser, so a cached or mirrored page on any other host stays untracked.",
+			"required": true,
+			"transform": "neon-list"
+		},
+		{
+			"key": "environments",
+			"description": "Environment types GTM may load on, comma-separated, as wp_get_environment_type() reports them: local, development, staging, production. WordPress reports 'production' for a site that sets no type.",
+			"default": "production",
+			"transform": "neon-list"
+		},
+		{
+			"key": "consent",
+			"enum": [
+				"wp-consent-api",
+				"consent-mode",
+				"cmp"
+			],
+			"description": "How consent is handled, written into the CONSENT constant. 'wp-consent-api' loads GTM only after consent_category is granted; it needs the WP Consent API plugin and a banner that sets a consent type, and GTM never loads without them. 'consent-mode' is Google's advanced mode: GTM loads at once with everything denied, Google's tags send cookieless pings, and the banner sends the consent update. 'cmp' prints the tag blocked, for a banner such as Cookiebot or Klaro to unblock.",
+			"required": true
+		},
+		{
+			"key": "consent_category",
+			"enum": [
+				"functional",
+				"preferences",
+				"statistics-anonymous",
+				"statistics",
+				"marketing"
+			],
+			"description": "WP Consent API category that must be granted before GTM loads. Only used by 'wp-consent-api'. Default 'marketing', the strictest.",
+			"default": "marketing"
+		},
+		{
+			"key": "cmp_attribute",
+			"description": "Attribute the banner finds the blocked tag by. Only used by 'cmp'. Default 'data-cookieconsent' is Cookiebot's; Klaro reads 'data-name'. With the wrong attribute the tag stays blocked.",
+			"default": "data-cookieconsent",
+			"transform": "php-escape"
+		},
+		{
+			"key": "cmp_value",
+			"description": "Value of cmp_attribute. Only used by 'cmp'. For Cookiebot, the cookie category, by default 'marketing'. For Klaro, the name of the service in its config, e.g. 'google-tag-manager'. Set onlyOnce on that service, or GTM loads twice for a visitor who withdraws and agrees again on one page.",
+			"default": "marketing",
+			"transform": "php-escape"
+		},
+		{
+			"key": "text_domain",
+			"description": "Plugin or theme slug. Only used to prefix the container ID filter.",
+			"discover_from": "plugin-header:text-domain",
+			"default": "my-plugin"
+		},
+		{
+			"key": "hook_prefix",
+			"description": "Prefix for the container ID filter, derived from text_domain.",
+			"discover_from": "input:text_domain",
+			"transform": "snake-case"
+		},
+		{
+			"key": "hook_name",
+			"description": "Service part of the container ID filter, derived from name.",
+			"discover_from": "input:name",
+			"transform": "snake-case"
+		}
+	],
+	"files": [
+		{
+			"src": "templates/tag-manager.php.mustache",
+			"dest": "{{base_path}}/{{class}}.php"
+		}
+	],
+	"wiring": [
+		{
+			"target_file": "{{base_path}}/../Modules/Services.php",
+			"anchor": "// scaffold:wp/registrable:classes",
+			"snippet_template": "\\{{namespace}}\\{{class}}::class,",
+			"description": "Add the class to a Services module so the framework Loader instantiates it and calls register_hooks(). If no suitable module exists, scaffold one first via `wp-tooling add wp/module --name=Services --kind=registrable`."
+		}
+	],
+	"tests": [
+		{
+			"src": "templates/test.php.mustache",
+			"dest": "{{tests_path}}/{{class}}Test.php",
+			"framework": "phpunit"
+		}
+	],
+	"composer_dependencies": {
+		"rtcamp/wp-primitives": "^2.0"
+	}
+}

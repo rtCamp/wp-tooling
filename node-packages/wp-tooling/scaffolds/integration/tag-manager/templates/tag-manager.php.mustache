@@ -1,0 +1,259 @@
+<?php
+/**
+ * {{class}}: Google Tag Manager loader with environment, host and consent checks.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ * @link https://developers.google.com/tag-platform/security/guides/consent
+ *
+ * @package {{namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{namespace}};
+
+use rtCamp\WPPrimitives\Contracts\Interfaces\Registrable;
+
+/**
+ * Prints Google Tag Manager's loader where it may run, and lets it run only as consent allows.
+ *
+ * The server checks the environment and the request. The browser checks the hostname, because a
+ * page cache or a mirror can serve this markup on another host.
+ *
+ * Google's <noscript> iframe is left out on purpose. It loads the container for visitors without
+ * JavaScript, and no banner can ask them for consent.
+ *
+ * Withdrawing consent tells Google's tags 'denied', but a loaded container can't be unloaded, so
+ * have the banner reload the page. Tags in the container that aren't Google's ignore Consent Mode
+ * until each has its own consent setting in GTM.
+ *
+ * On multisite this runs on every site that loads the class: list all their hosts, and return each
+ * site's own container ID from the filter in print_loader().
+ */
+class {{class}} implements Registrable {
+
+	/**
+	 * Container ID. Filterable per site, see print_loader().
+	 */
+	public const CONTAINER_ID = '{{container_id}}';
+
+	/**
+	 * Hostnames GTM may load on. An empty list allows none.
+	 *
+	 * @var string[]
+	 */
+	public const ALLOWED_HOSTS = [ {{allowed_hosts}} ];
+
+	/**
+	 * Environment types GTM may load on, as wp_get_environment_type() reports them.
+	 *
+	 * @var string[]
+	 */
+	public const ENVIRONMENTS = [ {{environments}} ];
+
+	/**
+	 * How consent is handled.
+	 *
+	 * - 'wp-consent-api': GTM loads once CONSENT_CATEGORY is granted. It never loads without the WP
+	 *   Consent API plugin and a banner that sets a consent type.
+	 * - 'consent-mode': GTM loads at once with everything denied, and the banner sends Google's
+	 *   consent update.
+	 * - 'cmp': the tag is printed blocked. The banner unblocks it and owns the consent defaults.
+	 *
+	 * @var 'wp-consent-api'|'consent-mode'|'cmp'
+	 */
+	public const CONSENT = '{{consent}}';
+
+	/**
+	 * WP Consent API category that loads GTM. Only 'wp-consent-api' reads it.
+	 */
+	public const CONSENT_CATEGORY = '{{consent_category}}';
+
+	/**
+	 * Attribute the banner finds the blocked tag by, and its value. Only 'cmp' reads them.
+	 *
+	 * Cookiebot looks for data-cookieconsent with a cookie category, Klaro for data-name with the
+	 * name of a service in its config.
+	 */
+	public const CMP_ATTRIBUTE = '{{cmp_attribute}}';
+	public const CMP_VALUE     = '{{cmp_value}}';
+
+	/**
+	 * Start of the script in every mode.
+	 */
+	private const LOADER_JS = <<<'JS'
+		if ( ! config.hosts.includes( window.location.hostname ) ) {
+			return;
+		}
+
+		window.dataLayer = window.dataLayer || [];
+
+		function load() {
+			window.dataLayer.push( { 'gtm.start': Date.now(), event: 'gtm.js' } );
+
+			const script = document.createElement( 'script' );
+			script.async = true;
+			script.src = 'https://www.googletagmanager.com/gtm.js?id=' + encodeURIComponent( config.id );
+			document.head.appendChild( script );
+		}
+
+
+		JS;
+
+	/**
+	 * Consent Mode v2 state before the visitor has chosen.
+	 */
+	private const DENIED_JS = <<<'JS'
+		window.gtag = window.gtag || function () {
+			window.dataLayer.push( arguments );
+		};
+
+		const denied = {
+			ad_storage: 'denied',
+			ad_user_data: 'denied',
+			ad_personalization: 'denied',
+			analytics_storage: 'denied',
+		};
+
+
+		JS;
+
+	/**
+	 * Loads GTM once the category is granted.
+	 *
+	 * The plugin defines wp_has_consent() in the footer, after this script has run. The function
+	 * answers true for every category while no consent type is set, so nothing happens until there
+	 * is one. The type is looked up the way the plugin does it.
+	 */
+	private const WP_CONSENT_API_JS = <<<'JS'
+		window.gtag( 'consent', 'default', denied );
+
+		let loaded = false;
+
+		function check() {
+			const isTypeFinal = window.wp_consent_type !== undefined || window.waitfor_consent_hook;
+			const type = isTypeFinal ? window.wp_consent_type : window.wp_fallback_consent_type;
+
+			if ( ! type || typeof window.wp_has_consent !== 'function' ) {
+				return;
+			}
+
+			const state = ( category ) => ( window.wp_has_consent( category ) ? 'granted' : 'denied' );
+			const ads = state( 'marketing' );
+
+			window.gtag( 'consent', 'update', {
+				ad_storage: ads,
+				ad_user_data: ads,
+				ad_personalization: ads,
+				analytics_storage: state( 'statistics' ),
+			} );
+
+			if ( ! loaded && window.wp_has_consent( config.category ) ) {
+				loaded = true;
+				load();
+			}
+		}
+
+		document.addEventListener( 'DOMContentLoaded', check );
+		document.addEventListener( 'wp_consent_type_defined', check );
+		document.addEventListener( 'wp_listen_for_consent_change', check );
+		window.addEventListener( 'load', check );
+		JS;
+
+	/**
+	 * Loads GTM at once. Its tags wait up to 500 ms for the banner's consent update.
+	 */
+	private const CONSENT_MODE_JS = <<<'JS'
+		window.gtag( 'consent', 'default', { ...denied, wait_for_update: 500 } );
+		window.gtag( 'set', 'ads_data_redaction', true );
+		load();
+		JS;
+
+	/**
+	 * Bind the loader early in wp_head, so the consent defaults come before other tags. Called by
+	 * the framework Loader.
+	 */
+	public function register_hooks(): void {
+		add_action( 'wp_head', [ $this, 'print_loader' ], 1 );
+	}
+
+	/**
+	 * Print the loader, unless a server-side check fails.
+	 */
+	public function print_loader(): void {
+		if ( ! $this->is_trackable_request() || $this->has_other_loader() ) {
+			return;
+		}
+
+		/**
+		 * Filters the GTM container ID. Return an empty string to leave GTM out.
+		 *
+		 * @param string $container_id Container ID, e.g. 'GTM-ABC123'.
+		 */
+		$container_id = apply_filters( '{{hook_prefix}}_{{hook_name}}_container_id', static::CONTAINER_ID );
+
+		if ( ! is_string( $container_id ) || 1 !== preg_match( '/^GTM-[A-Z0-9]+$/D', $container_id ) ) {
+			return;
+		}
+
+		// Klaro puts data-type back into type when it unblocks the tag.
+		$attributes = 'cmp' === static::CONSENT
+			? [
+				'type'                => 'text/plain',
+				'data-type'           => 'text/javascript',
+				static::CMP_ATTRIBUTE => static::CMP_VALUE,
+			]
+			: [];
+
+		wp_print_inline_script_tag( $this->get_script( $container_id ), $attributes );
+	}
+
+	/**
+	 * Whether this request is a real page view on an allowed environment.
+	 */
+	private function is_trackable_request(): bool {
+		return in_array( wp_get_environment_type(), static::ENVIRONMENTS, true )
+			&& ! is_admin()
+			&& ! is_feed()
+			&& ! is_preview()
+			&& ! is_customize_preview();
+	}
+
+	/**
+	 * Whether another plugin loads GTM on this page: GTM4WP, or Site Kit once its own tag
+	 * registers.
+	 */
+	private function has_other_loader(): bool {
+		return defined( 'GTM4WP_VERSION' ) || did_action( 'googlesitekit_tagmanager_init_tag' ) > 0;
+	}
+
+	/**
+	 * Build the script for the consent mode in use.
+	 *
+	 * @param string $container_id Valid container ID.
+	 */
+	private function get_script( string $container_id ): string {
+		$config = [
+			'id'    => $container_id,
+			'hosts' => static::ALLOWED_HOSTS,
+		];
+
+		if ( 'wp-consent-api' === static::CONSENT ) {
+			$config['category'] = static::CONSENT_CATEGORY;
+		}
+
+		$body = match ( static::CONSENT ) {
+			'wp-consent-api' => self::DENIED_JS . self::WP_CONSENT_API_JS,
+			'consent-mode'   => self::DENIED_JS . self::CONSENT_MODE_JS,
+			'cmp'            => 'load();',
+		};
+
+		return sprintf(
+			"( function ( config ) {\n%s\n} )( %s );",
+			self::LOADER_JS . $body,
+			wp_json_encode( $config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT )
+		);
+	}
+}

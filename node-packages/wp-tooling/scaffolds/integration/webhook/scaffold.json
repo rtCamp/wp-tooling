@@ -1,0 +1,190 @@
+{
+	"slug": "webhook",
+	"category": "integration",
+	"name": "Signed webhook receiver",
+	"description": "Adds a REST route that receives signed JSON webhooks. It verifies an HMAC-SHA256 signature in constant time, refuses every delivery until a shared secret is set, caps the body size, and answers a repeated delivery without doing the work twice. The delivery is stored and queued (Action Scheduler when loaded, WP-Cron otherwise), and the queue passes it to a handle() method you fill in. The inputs cover senders that prefix the signature, encode it as base64, sign a timestamp, or name the event in a header, such as GitHub, Shopify, Slack and Stripe.",
+	"source": "template",
+	"wizard_step": "integrations",
+	"inputs": [
+		{
+			"key": "namespace",
+			"description": "PSR-4 namespace for the webhook class. Default 'Inc\\Rest' matches the rtCamp skeleton and wp/rest.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Rest"
+		},
+		{
+			"key": "base_path",
+			"description": "Directory for the webhook file. Default 'includes/Rest'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Rest"
+		},
+		{
+			"key": "module_path",
+			"description": "REST module file the class is listed in. Default 'includes/Modules/Rest.php', the file `wp/module --name=Rest` creates. Pass the project's own file with its exact case, e.g. 'inc/Modules/REST.php': on a case-sensitive filesystem Rest.php is a different file.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Modules/Rest.php"
+		},
+		{
+			"key": "tests_namespace",
+			"description": "PSR-4 namespace for the test class. Default 'Inc\\Tests\\Rest'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Tests\\Rest"
+		},
+		{
+			"key": "tests_path",
+			"description": "Directory for the test file. Default 'tests/Rest'.",
+			"discover_from": "composer.json:autoload-dev.psr-4",
+			"default": "tests/Rest"
+		},
+		{
+			"key": "name",
+			"description": "Webhook source, e.g. 'orders' or 'crm-contacts'. Used to derive the class, the route segment, the queued hook and the secret's name.",
+			"required": true
+		},
+		{
+			"key": "class",
+			"description": "PascalCase class name prefix, derived from name. The class is {class}Webhook.",
+			"discover_from": "input:name",
+			"transform": "pascal-case"
+		},
+		{
+			"key": "route",
+			"description": "Route segment after /webhooks/, derived from name.",
+			"discover_from": "input:name",
+			"transform": "kebab-case"
+		},
+		{
+			"key": "rest_namespace",
+			"description": "REST namespace prefix without the version, e.g. 'myplugin'. The route becomes /wp-json/{rest_namespace}/v{rest_version}/webhooks/{route}.",
+			"required": true,
+			"transform": "php-escape"
+		},
+		{
+			"key": "rest_version",
+			"description": "API version number, e.g. '1'.",
+			"default": "1",
+			"transform": "php-escape"
+		},
+		{
+			"key": "signature_header",
+			"description": "Request header carrying the signature, e.g. 'X-Hub-Signature-256' (GitHub), 'Stripe-Signature', 'X-Slack-Signature' or 'X-Shopify-Hmac-Sha256'.",
+			"default": "x-signature",
+			"transform": "php-escape"
+		},
+		{
+			"key": "signature_prefix",
+			"description": "Text before the signature in its header: 'sha256=' for GitHub, 'v1=' for Stripe, 'v0=' for Slack. Empty for a bare signature.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "signature_encoding",
+			"description": "How the sender encodes the HMAC-SHA256 digest. Shopify uses base64.",
+			"enum": [
+				"hex",
+				"base64"
+			],
+			"default": "hex"
+		},
+		{
+			"key": "signed_payload",
+			"description": "The text the sender signs. {body} is the raw request body and {timestamp} the value from timestamp_header: '{timestamp}.{body}' for Stripe, 'v0:{timestamp}:{body}' for Slack.",
+			"default": "{body}",
+			"transform": "php-escape"
+		},
+		{
+			"key": "timestamp_header",
+			"description": "Request header carrying the Unix timestamp the sender signs, e.g. 'X-Slack-Request-Timestamp'. Pass the signature header itself when the timestamp is its 't=' part, as in 'Stripe-Signature'. Use it with {timestamp} in signed_payload, because an unsigned timestamp proves nothing. Empty when the sender signs none.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "tolerance",
+			"description": "Seconds a signed timestamp may differ from the current time, in either direction. Only used with timestamp_header.",
+			"enum": [
+				"60",
+				"300",
+				"600",
+				"900"
+			],
+			"default": "300"
+		},
+		{
+			"key": "delivery_id_header",
+			"description": "Request header carrying the sender's delivery ID, e.g. 'X-GitHub-Delivery' or 'X-Shopify-Webhook-Id'. Checked for repeats in addition to the body, never instead of it. Empty when the sender sends none.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "event_header",
+			"description": "Request header naming the event, e.g. 'X-GitHub-Event' or 'X-Shopify-Topic'. Its value is passed to handle(). Empty when the event is named in the body.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "dedupe_ttl",
+			"description": "Seconds a delivery is remembered, so a repeat of it is not handled again. Keep it at least as long as the sender retries, which is three days for Stripe. The longest choice, 30 days, is also the longest Memcached accepts.",
+			"enum": [
+				"86400",
+				"259200",
+				"604800",
+				"2592000"
+			],
+			"default": "259200"
+		},
+		{
+			"key": "text_domain",
+			"description": "i18n text domain for error messages. Also prefixes the queued hook and the secret's name.",
+			"discover_from": "plugin-header:text-domain",
+			"default": "my-plugin"
+		},
+		{
+			"key": "hook_prefix",
+			"description": "Prefix for the queued hook, derived from text_domain.",
+			"discover_from": "input:text_domain",
+			"transform": "snake-case"
+		},
+		{
+			"key": "hook_name",
+			"description": "Source part of the queued hook, derived from name.",
+			"discover_from": "input:name",
+			"transform": "snake-case"
+		},
+		{
+			"key": "secret_prefix",
+			"description": "Prefix for the secret's environment variable or constant name, derived from text_domain.",
+			"discover_from": "input:text_domain",
+			"transform": "upper-snake-case"
+		},
+		{
+			"key": "secret_name",
+			"description": "Source part of the secret's name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "upper-snake-case"
+		}
+	],
+	"files": [
+		{
+			"src": "templates/webhook.php.mustache",
+			"dest": "{{base_path}}/{{class}}Webhook.php"
+		}
+	],
+	"wiring": [
+		{
+			"target_file": "{{module_path}}",
+			"anchor": "// scaffold:wp/rest:classes",
+			"snippet_template": "\\{{namespace}}\\{{class}}Webhook::class,",
+			"description": "Add the class to the REST module so the framework Loader calls register_hooks(), which registers the route and the queued action. Edit the module file that exists, matching its case; if the project has none, scaffold it first via `wp-tooling add wp/module --name=Rest --kind=rest`. Every delivery is refused until the secret named by the SECRET_NAME constant is set, as an environment variable or as a constant in wp-config.php. Put the work in handle()."
+		}
+	],
+	"tests": [
+		{
+			"src": "templates/test.php.mustache",
+			"dest": "{{tests_path}}/{{class}}WebhookTest.php",
+			"framework": "phpunit"
+		}
+	],
+	"composer_dependencies": {
+		"rtcamp/wp-primitives": "^2.0"
+	}
+}

@@ -1,0 +1,130 @@
+{
+	"slug": "security-hardening",
+	"category": "wp",
+	"name": "Security hardening",
+	"description": "Adds a class implementing the Registrable interface from rtcamp/wp-primitives that sends the common security headers with a Content Security Policy, and stops visitors from listing user accounts through the REST API, '?author=' URLs, the users sitemap and oEmbed responses. Turning off XML-RPC, generic login errors and HSTS are opt-in.",
+	"source": "template",
+	"inputs": [
+		{
+			"key": "namespace",
+			"description": "PSR-4 namespace for the service class. Default 'Inc\\Services' matches the rtCamp skeleton.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Services"
+		},
+		{
+			"key": "base_path",
+			"description": "Directory for the service file. Default 'includes/Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "includes/Services"
+		},
+		{
+			"key": "tests_namespace",
+			"description": "PSR-4 namespace for the test class. Default 'Inc\\Tests\\Services'.",
+			"discover_from": "composer.json:autoload.psr-4",
+			"default": "Inc\\Tests\\Services"
+		},
+		{
+			"key": "tests_path",
+			"description": "Directory for the test file. Default 'tests/Services'.",
+			"discover_from": "composer.json:autoload-dev.psr-4",
+			"default": "tests/Services"
+		},
+		{
+			"key": "name",
+			"description": "Logical service name. Normalised to a PascalCase class name, so the default 'security-hardening' yields class SecurityHardening.",
+			"default": "security-hardening"
+		},
+		{
+			"key": "class",
+			"description": "PascalCase class name, derived from name.",
+			"discover_from": "input:name",
+			"transform": "pascal-case"
+		},
+		{
+			"key": "text_domain",
+			"description": "i18n text domain for error messages. Also prefixes the filter on the Content Security Policy.",
+			"discover_from": "plugin-header:text-domain",
+			"default": "my-plugin"
+		},
+		{
+			"key": "hook_prefix",
+			"description": "Prefix for the '{hook_prefix}_csp_directives' filter, derived from text_domain.",
+			"discover_from": "input:text_domain",
+			"transform": "snake-case"
+		},
+		{
+			"key": "users_capability",
+			"description": "Capability that may list users over the REST API and open '?author=' URLs. The default 'edit_posts' keeps the block editor's author panel working. A stricter one, such as 'list_users', breaks that panel for editors.",
+			"required": true,
+			"default": "edit_posts",
+			"transform": "php-escape"
+		},
+		{
+			"key": "csp_mode",
+			"enum": [
+				"report-only",
+				"enforce",
+				"off"
+			],
+			"description": "Content Security Policy mode. 'report-only' blocks nothing and reports what the policy would block. 'enforce' blocks it, so switch only when the reports are clean. 'off' sends no policy.",
+			"default": "report-only"
+		},
+		{
+			"key": "report_uri",
+			"description": "Absolute URL that browsers post policy violations to, with any ';' or ',' percent-encoded. Leave it empty and violations only reach the visitor's browser console, where nobody sees them.",
+			"default": "",
+			"transform": "php-escape"
+		},
+		{
+			"key": "hsts",
+			"enum": [
+				"true",
+				"false"
+			],
+			"description": "Send Strict-Transport-Security for one year over HTTPS, without 'includeSubDomains' or 'preload'. A browser that has seen it refuses plain HTTP for that year, so turn it on only when the site stays on HTTPS.",
+			"default": "false"
+		},
+		{
+			"key": "disable_xmlrpc",
+			"enum": [
+				"true",
+				"false"
+			],
+			"description": "Turn off every XML-RPC method, pingbacks included. Jetpack and the WordPress mobile app need XML-RPC.",
+			"default": "false"
+		},
+		{
+			"key": "generic_login_errors",
+			"enum": [
+				"true",
+				"false"
+			],
+			"description": "Give the same answer for a known and an unknown account on the login form, the lost password form and REST Basic auth.",
+			"default": "false"
+		}
+	],
+	"files": [
+		{
+			"src": "templates/security-hardening.php.mustache",
+			"dest": "{{base_path}}/{{class}}.php"
+		}
+	],
+	"wiring": [
+		{
+			"target_file": "{{base_path}}/../Modules/Services.php",
+			"anchor": "// scaffold:wp/registrable:classes",
+			"snippet_template": "\\{{namespace}}\\{{class}}::class,",
+			"description": "Add the class to a Services (or security-specific) module so the framework Loader instantiates it and calls register_hooks(). If no suitable module exists, scaffold one first via `wp-tooling add wp/module --name=Services --kind=registrable`."
+		}
+	],
+	"tests": [
+		{
+			"src": "templates/test.php.mustache",
+			"dest": "{{tests_path}}/{{class}}Test.php",
+			"framework": "phpunit"
+		}
+	],
+	"composer_dependencies": {
+		"rtcamp/wp-primitives": "^2.0"
+	}
+}

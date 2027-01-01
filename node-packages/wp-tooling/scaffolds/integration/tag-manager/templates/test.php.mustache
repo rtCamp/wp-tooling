@@ -1,0 +1,348 @@
+<?php
+/**
+ * Tests for {{namespace}}\{{class}}.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ *
+ * @package {{tests_namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{tests_namespace}};
+
+use {{namespace}}\{{class}};
+use WP_Customize_Manager;
+use WP_HTML_Tag_Processor;
+use WP_UnitTestCase;
+
+/**
+ * Class {{class}}Test
+ *
+ * @covers \{{namespace}}\{{class}}
+ */
+final class {{class}}Test extends WP_UnitTestCase {
+
+	/**
+	 * Every type core can report. Core caches the current one per process, so the tests allow them
+	 * all instead of changing it.
+	 */
+	public const ANY_ENVIRONMENT = [ 'local', 'development', 'staging', 'production' ];
+
+	/**
+	 * Every consent mode the class supports.
+	 */
+	private const CONSENT_MODES = [ 'wp-consent-api', 'consent-mode', 'cmp' ];
+
+	/**
+	 * Start each test on a page view that GTM may track.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->go_to( home_url( '/' ) );
+	}
+
+	/**
+	 * The scaffolded values can match. A typo in one leaves GTM off without an error.
+	 */
+	public function test_scaffolded_values_can_match(): void {
+		$this->assertMatchesRegularExpression( '/^GTM-[A-Z0-9]+$/D', {{class}}::CONTAINER_ID );
+		$this->assertNotEmpty( {{class}}::ALLOWED_HOSTS );
+		$this->assertNotEmpty( {{class}}::ENVIRONMENTS );
+		$this->assertSame( [], array_diff( {{class}}::ENVIRONMENTS, self::ANY_ENVIRONMENT ) );
+
+		foreach ( {{class}}::ALLOWED_HOSTS as $host ) {
+			$this->assertSame( strtolower( $host ), wp_parse_url( 'https://' . $host . '/', PHP_URL_HOST ) );
+		}
+	}
+
+	/**
+	 * A normal page view prints one script, carrying the scaffolded ID and hosts.
+	 */
+	public function test_prints_the_loader_on_a_page_view(): void {
+		foreach ( self::CONSENT_MODES as $consent ) {
+			$html   = $this->render( self::loader( $consent ) );
+			$config = $this->config( $html );
+
+			$this->assertSame( 1, substr_count( $html, '<script' ), $consent );
+			$this->assertSame( {{class}}::CONTAINER_ID, $config['id'], $consent );
+			$this->assertSame( {{class}}::ALLOWED_HOSTS, $config['hosts'], $consent );
+		}
+	}
+
+	/**
+	 * No consent mode prints Google's iframe fallback, which would track visitors nobody asked.
+	 */
+	public function test_never_prints_the_noscript_iframe(): void {
+		foreach ( self::CONSENT_MODES as $consent ) {
+			$html = $this->render( self::loader( $consent ) );
+
+			$this->assertStringContainsString( 'googletagmanager.com/gtm.js', $html, $consent );
+			$this->assertStringNotContainsStringIgnoringCase( 'noscript', $html, $consent );
+			$this->assertStringNotContainsStringIgnoringCase( 'iframe', $html, $consent );
+			$this->assertStringNotContainsString( 'ns.html', $html, $consent );
+		}
+	}
+
+	/**
+	 * Of four loaders that each allow one environment, only the current environment's prints.
+	 */
+	public function test_prints_only_on_a_listed_environment(): void {
+		$loaders = [
+			'local'       => new class() extends {{class}} {
+
+				public const ENVIRONMENTS = [ 'local' ];
+			},
+			'development' => new class() extends {{class}} {
+
+				public const ENVIRONMENTS = [ 'development' ];
+			},
+			'staging'     => new class() extends {{class}} {
+
+				public const ENVIRONMENTS = [ 'staging' ];
+			},
+			'production'  => new class() extends {{class}} {
+
+				public const ENVIRONMENTS = [ 'production' ];
+			},
+		];
+
+		$printed = array_filter( array_map( [ $this, 'render' ], $loaders ) );
+
+		$this->assertSame( [ wp_get_environment_type() ], array_keys( $printed ) );
+	}
+
+	/**
+	 * Nothing is printed in the admin.
+	 */
+	public function test_prints_nothing_in_the_admin(): void {
+		set_current_screen( 'dashboard' );
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * Nothing is printed in a feed.
+	 */
+	public function test_prints_nothing_in_a_feed(): void {
+		$this->go_to( home_url( '/?feed=rss2' ) );
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * Nothing is printed when an editor previews a post.
+	 */
+	public function test_prints_nothing_in_a_preview(): void {
+		$post_id = self::factory()->post->create();
+		$this->go_to( home_url( '/?p=' . $post_id . '&preview=true' ) );
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * Nothing is printed in the customizer's preview.
+	 */
+	public function test_prints_nothing_in_the_customizer(): void {
+		require_once ABSPATH . WPINC . '/class-wp-customize-manager.php';
+		$customizer = new WP_Customize_Manager();
+		$customizer->start_previewing_theme();
+		$GLOBALS['wp_customize'] = $customizer; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- is_customize_preview() reads nothing else. Unset below.
+
+		try {
+			$html = $this->render( self::loader() );
+		} finally {
+			unset( $GLOBALS['wp_customize'] );
+		}
+
+		$this->assertSame( '', $html );
+	}
+
+	/**
+	 * Nothing is printed when Site Kit has registered its own GTM tag.
+	 */
+	public function test_prints_nothing_next_to_site_kit(): void {
+		do_action( 'googlesitekit_tagmanager_init_tag' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Site Kit's hook, fired here the way Site Kit does.
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * Nothing is printed when GTM4WP is active.
+	 *
+	 * Runs in its own process, because a constant can't be undefined again.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_prints_nothing_next_to_gtm4wp(): void {
+		$this->assertNotSame( '', $this->render( self::loader() ) );
+
+		define( 'GTM4WP_VERSION', '2.0.0' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound -- GTM4WP's constant, defined here the way GTM4WP does.
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * The filter replaces the container ID, so each site of a network can have its own.
+	 */
+	public function test_container_id_is_filterable(): void {
+		add_filter( '{{hook_prefix}}_{{hook_name}}_container_id', static fn (): string => 'GTM-FILTERED1' );
+
+		$this->assertSame( 'GTM-FILTERED1', $this->config( $this->render( self::loader() ) )['id'] );
+	}
+
+	/**
+	 * An ID that isn't a GTM container ID prints nothing.
+	 *
+	 * @dataProvider provide_invalid_container_ids
+	 *
+	 * @param mixed $container_id What the filter returns.
+	 */
+	public function test_prints_nothing_for_an_invalid_container_id( $container_id ): void {
+		add_filter( '{{hook_prefix}}_{{hook_name}}_container_id', static fn () => $container_id );
+
+		$this->assertSame( '', $this->render( self::loader() ) );
+	}
+
+	/**
+	 * Values that must not reach the page.
+	 *
+	 * @return array<string, array{mixed}> Arguments by case name.
+	 */
+	public static function provide_invalid_container_ids(): array {
+		return [
+			'empty'            => [ '' ],
+			'not a string'     => [ null ],
+			'lowercase'        => [ 'gtm-abc123' ],
+			'no container'     => [ 'GTM-' ],
+			'analytics ID'     => [ 'G-ABC123' ],
+			'trailing newline' => [ "GTM-ABC123\n" ],
+			'script injection' => [ "GTM-ABC123');alert(1);//" ],
+		];
+	}
+
+	/**
+	 * Markup in the config can't end the script, even where core doesn't escape inline scripts.
+	 */
+	public function test_config_is_encoded_for_the_script(): void {
+		$loader = new class() extends {{class}} {
+
+			public const ALLOWED_HOSTS = [ '</script><b title="a">&\'' ];
+			public const ENVIRONMENTS  = {{class}}Test::ANY_ENVIRONMENT;
+		};
+
+		$this->assertStringContainsString(
+			'"hosts":["\u003C\/script\u003E\u003Cb title=\u0022a\u0022\u003E\u0026\u0027"]',
+			$this->render( $loader )
+		);
+	}
+
+	/**
+	 * With the WP Consent API, the script runs, denies by default, and waits for the category.
+	 */
+	public function test_wp_consent_api_waits_for_the_category(): void {
+		$html = $this->render( self::loader( 'wp-consent-api' ) );
+
+		$this->assertNull( $this->script_attribute( $html, 'type' ) );
+		$this->assertSame( {{class}}::CONSENT_CATEGORY, $this->config( $html )['category'] );
+		$this->assertStringContainsString( "ad_storage: 'denied'", $html );
+		$this->assertStringContainsString( 'wp_has_consent', $html );
+		$this->assertStringContainsString( 'wp_consent_type_defined', $html );
+		$this->assertStringContainsString( 'wp_listen_for_consent_change', $html );
+	}
+
+	/**
+	 * With Consent Mode, the script runs, denies by default, and leaves the update to the banner.
+	 */
+	public function test_consent_mode_denies_by_default(): void {
+		$html = $this->render( self::loader( 'consent-mode' ) );
+
+		$this->assertNull( $this->script_attribute( $html, 'type' ) );
+		$this->assertStringContainsString( "ad_storage: 'denied'", $html );
+		$this->assertStringContainsString( 'wait_for_update: 500', $html );
+		$this->assertStringContainsString( 'ads_data_redaction', $html );
+		$this->assertStringNotContainsString( 'wp_has_consent', $html );
+	}
+
+	/**
+	 * For a banner that unblocks tags, the script is inert, marked for the banner, and sets no
+	 * consent state.
+	 */
+	public function test_cmp_prints_a_blocked_tag(): void {
+		$html = $this->render( self::loader( 'cmp' ) );
+
+		$this->assertSame( 'text/plain', $this->script_attribute( $html, 'type' ) );
+		$this->assertSame( {{class}}::CMP_VALUE, $this->script_attribute( $html, {{class}}::CMP_ATTRIBUTE ) );
+		$this->assertStringNotContainsString( 'gtag', $html );
+	}
+
+	/**
+	 * A loader for one consent mode that prints on any environment.
+	 *
+	 * @param string $consent Consent mode.
+	 */
+	private static function loader( string $consent = 'consent-mode' ): {{class}} {
+		return match ( $consent ) {
+			'wp-consent-api' => new class() extends {{class}} {
+
+				public const CONSENT      = 'wp-consent-api';
+				public const ENVIRONMENTS = {{class}}Test::ANY_ENVIRONMENT;
+			},
+			'consent-mode'   => new class() extends {{class}} {
+
+				public const CONSENT      = 'consent-mode';
+				public const ENVIRONMENTS = {{class}}Test::ANY_ENVIRONMENT;
+			},
+			'cmp'            => new class() extends {{class}} {
+
+				public const CONSENT      = 'cmp';
+				public const ENVIRONMENTS = {{class}}Test::ANY_ENVIRONMENT;
+			},
+		};
+	}
+
+	/**
+	 * What a loader adds to the page's head, without anything else hooked there.
+	 *
+	 * @param {{class}} $loader Loader to run.
+	 */
+	private function render( {{class}} $loader ): string {
+		remove_all_actions( 'wp_head' );
+		$loader->register_hooks();
+
+		ob_start();
+		wp_head();
+
+		return (string) ob_get_clean();
+	}
+
+	/**
+	 * The config passed to the printed script.
+	 *
+	 * @param string $html Printed script tag.
+	 * @return array<string, mixed> Decoded config.
+	 */
+	private function config( string $html ): array {
+		$this->assertSame( 1, preg_match( '/^\} \)\( (\{.+\}) \);$/m', $html, $matches ) );
+
+		return (array) json_decode( $matches[1], true );
+	}
+
+	/**
+	 * One attribute of the printed script tag, or null when it isn't there.
+	 *
+	 * @param string $html Printed script tag.
+	 * @param string $name Attribute name.
+	 * @return string|true|null Attribute value.
+	 */
+	private function script_attribute( string $html, string $name ) {
+		$tag = new WP_HTML_Tag_Processor( $html );
+		$this->assertTrue( $tag->next_tag( 'script' ) );
+
+		return $tag->get_attribute( $name );
+	}
+}

@@ -1,0 +1,591 @@
+<?php
+/**
+ * Tests for {{namespace}}\{{class}}Webhook.
+ *
+ * Scaffolded by @rtcamp/wp-tooling.
+ *
+ * @link https://github.com/rtCamp/wp-primitives
+ *
+ * @package {{tests_namespace}}
+ */
+
+declare( strict_types = 1 );
+
+namespace {{tests_namespace}};
+
+use {{namespace}}\{{class}}Webhook;
+use WP_REST_Request;
+use WP_REST_Response;
+use WP_UnitTestCase;
+
+/**
+ * Class {{class}}WebhookTest
+ *
+ * Each test double sets every constant it depends on, so these tests pass whatever the class is set to.
+ *
+ * @covers \{{namespace}}\{{class}}Webhook
+ */
+final class {{class}}WebhookTest extends WP_UnitTestCase {
+
+	/**
+	 * Shared secret of every test double. From GitHub's published test vector.
+	 */
+	public const SECRET = "It's a Secret to Everybody";
+
+	/**
+	 * The webhook's route.
+	 */
+	private const ROUTE = '/{{rest_namespace}}/v{{rest_version}}/webhooks/{{route}}';
+
+	/**
+	 * Whether WordPress used a persistent object cache before the test.
+	 *
+	 * @var bool
+	 */
+	private bool $had_ext_object_cache = false;
+
+	/**
+	 * Remember the object cache setting some tests change.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+
+		$this->had_ext_object_cache = (bool) wp_using_ext_object_cache();
+	}
+
+	/**
+	 * Restore the object cache setting and drop the REST server the route test creates.
+	 */
+	public function tear_down(): void {
+		wp_using_ext_object_cache( $this->had_ext_object_cache );
+		wp_suspend_cache_addition( false );
+		unset( $GLOBALS['wp_rest_server'] );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * The route takes signed POST requests only.
+	 */
+	public function test_route_takes_signed_post_requests_only(): void {
+		remove_all_actions( 'rest_api_init' );
+		$this->github_webhook()->register_hooks();
+		unset( $GLOBALS['wp_rest_server'] );
+
+		$server = rest_get_server();
+
+		$this->assertSame( 202, $server->dispatch( $this->github_request( '{"id":1}' ) )->get_status() );
+		$this->assertSame( 401, $server->dispatch( $this->request( '{"id":2}' ) )->get_status() );
+		$this->assertSame( 404, $server->dispatch( new WP_REST_Request( 'GET', self::ROUTE ) )->get_status() );
+	}
+
+	/**
+	 * The queued action runs process().
+	 */
+	public function test_queued_action_runs_process(): void {
+		$webhook = $this->github_webhook();
+		$webhook->register_hooks();
+
+		$this->assertNotFalse( has_action( {{class}}Webhook::HOOK, [ $webhook, 'process' ] ) );
+	}
+
+	/**
+	 * With no secret set every delivery is refused, even one signed with an empty secret.
+	 */
+	public function test_refuses_deliveries_until_a_secret_is_set(): void {
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SIGNATURE_HEADER   = 'X-Signature';
+			public const SIGNATURE_PREFIX   = '';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = '{body}';
+			public const TIMESTAMP_HEADER   = '';
+
+			/**
+			 * {@inheritDoc}
+			 */
+			protected function get_secret(): string {
+				return '';
+			}
+		};
+
+		$request = $this->request( '{}', [ 'X-Signature' => hash_hmac( 'sha256', '{}', '' ) ] );
+
+		$this->assertFalse( $webhook->verify_signature( $request ) );
+	}
+
+	/**
+	 * The secret comes from a constant, unless an environment variable of the same name is set.
+	 */
+	public function test_the_secret_can_come_from_the_environment(): void {
+		if ( function_exists( 'vip_get_env_var' ) ) {
+			$this->markTestSkipped( 'WordPress VIP keeps its environment variables elsewhere.' );
+		}
+
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SECRET_NAME        = 'PHP_OS_FAMILY';
+			public const SIGNATURE_HEADER   = 'X-Signature';
+			public const SIGNATURE_PREFIX   = '';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = '{body}';
+			public const TIMESTAMP_HEADER   = '';
+		};
+
+		$request = $this->request( '{}', [ 'X-Signature' => hash_hmac( 'sha256', '{}', PHP_OS_FAMILY ) ] );
+
+		$this->assertTrue( $webhook->verify_signature( $request ) );
+
+		putenv( 'PHP_OS_FAMILY=' . self::SECRET ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- Unset again below.
+		$old_secret = $webhook->verify_signature( $request );
+		$request->set_header( 'X-Signature', hash_hmac( 'sha256', '{}', self::SECRET ) );
+		$new_secret = $webhook->verify_signature( $request );
+		putenv( 'PHP_OS_FAMILY' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv -- See above.
+
+		$this->assertFalse( $old_secret );
+		$this->assertTrue( $new_secret );
+	}
+
+	/**
+	 * GitHub's published example is accepted. The same signature on another body is not.
+	 *
+	 * @link https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries
+	 */
+	public function test_accepts_a_github_signature(): void {
+		$webhook = $this->github_webhook();
+		$request = $this->request(
+			'Hello, World!',
+			[ 'X-Hub-Signature-256' => 'sha256=757107ea0eb2509fc211221cce984b8a37570b6d7586c22c46f4379c8b043e17' ]
+		);
+
+		$this->assertTrue( $webhook->verify_signature( $request ) );
+
+		$request->set_body( 'Hello, World?' );
+
+		$this->assertFalse( $webhook->verify_signature( $request ) );
+	}
+
+	/**
+	 * Stripe puts the timestamp and one signature per secret in a single header.
+	 */
+	public function test_accepts_a_stripe_signature_while_a_secret_is_rolled(): void {
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SIGNATURE_HEADER   = 'Stripe-Signature';
+			public const SIGNATURE_PREFIX   = 'v1=';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = '{timestamp}.{body}';
+			public const TIMESTAMP_HEADER   = 'Stripe-Signature';
+			public const TOLERANCE          = 300;
+
+			/**
+			 * {@inheritDoc}
+			 */
+			protected function get_secret(): string {
+				return {{class}}WebhookTest::SECRET;
+			}
+		};
+
+		$now     = time();
+		$old     = hash_hmac( 'sha256', "{$now}.{}", 'old-secret' );
+		$current = hash_hmac( 'sha256', "{$now}.{}", self::SECRET );
+
+		$verify = fn ( string $header ): bool => $webhook->verify_signature(
+			$this->request( '{}', [ 'Stripe-Signature' => $header ] )
+		);
+
+		$this->assertTrue( $verify( "t={$now},v1={$old},v1={$current}" ) );
+		$this->assertFalse( $verify( "t={$now},v1={$old}" ) );
+		$this->assertFalse( $verify( "t={$now},v0={$current}" ) );
+		$this->assertFalse( $verify( "v1={$current}" ) );
+	}
+
+	/**
+	 * Slack signs a timestamp it sends in another header. A stale, future or malformed one is refused.
+	 */
+	public function test_accepts_a_slack_signature_with_a_recent_timestamp(): void {
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SIGNATURE_HEADER   = 'X-Slack-Signature';
+			public const SIGNATURE_PREFIX   = 'v0=';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = 'v0:{timestamp}:{body}';
+			public const TIMESTAMP_HEADER   = 'X-Slack-Request-Timestamp';
+			public const TOLERANCE          = 300;
+
+			/**
+			 * {@inheritDoc}
+			 */
+			protected function get_secret(): string {
+				return {{class}}WebhookTest::SECRET;
+			}
+		};
+
+		$verify = fn ( string $timestamp ): bool => $webhook->verify_signature(
+			$this->request(
+				'{}',
+				[
+					'X-Slack-Request-Timestamp' => $timestamp,
+					'X-Slack-Signature'         => 'v0=' . hash_hmac( 'sha256', "v0:{$timestamp}:{}", self::SECRET ),
+				]
+			)
+		);
+
+		$this->assertTrue( $verify( (string) time() ) );
+		$this->assertFalse( $verify( (string) ( time() - 330 ) ) );
+		$this->assertFalse( $verify( (string) ( time() + 330 ) ) );
+		$this->assertFalse( $verify( 'yesterday' ) );
+		$this->assertFalse( $verify( '' ) );
+	}
+
+	/**
+	 * Shopify sends the digest as base64.
+	 */
+	public function test_accepts_a_shopify_signature(): void {
+		$webhook = new class() extends {{class}}Webhook {
+
+			public const SIGNATURE_HEADER   = 'X-Shopify-Hmac-Sha256';
+			public const SIGNATURE_PREFIX   = '';
+			public const SIGNATURE_ENCODING = 'base64';
+			public const SIGNED_PAYLOAD     = '{body}';
+			public const TIMESTAMP_HEADER   = '';
+
+			/**
+			 * {@inheritDoc}
+			 */
+			protected function get_secret(): string {
+				return {{class}}WebhookTest::SECRET;
+			}
+		};
+
+		// GitHub's example again, with its digest in base64.
+		$request = $this->request(
+			'Hello, World!',
+			[ 'X-Shopify-Hmac-Sha256' => 'dXEH6g6yUJ/CESIczphLijdXC211hsIsRvQ3nIsEPhc=' ]
+		);
+
+		$this->assertTrue( $webhook->verify_signature( $request ) );
+	}
+
+	/**
+	 * A body that is not a JSON object or array is refused.
+	 */
+	public function test_refuses_a_body_that_is_not_a_json_object_or_array(): void {
+		foreach ( [ '', 'not json', '"a string"' ] as $body ) {
+			$this->assert_error( 400, $this->github_webhook()->receive( $this->github_request( $body ) ) );
+		}
+	}
+
+	/**
+	 * A body over the size cap is refused.
+	 */
+	public function test_refuses_an_oversized_body(): void {
+		$body = '["' . str_repeat( 'a', {{class}}Webhook::MAX_BODY_BYTES ) . '"]';
+
+		$this->assert_error( 413, $this->github_webhook()->receive( $this->github_request( $body ) ) );
+	}
+
+	/**
+	 * A delivery over Action Scheduler's 8000 character limit reaches handle() whole, and only once.
+	 */
+	public function test_handles_a_large_delivery_once(): void {
+		$webhook = $this->github_webhook();
+		$payload = [
+			'id'   => 1,
+			'note' => str_repeat( 'é"', 50000 ),
+		];
+
+		$response = $webhook->receive(
+			$this->github_request( (string) wp_json_encode( $payload ), [ 'X-GitHub-Event' => 'push' ] )
+		);
+
+		$this->assert_status( 202, $response );
+		$this->assertSame( [], $webhook->handled );
+
+		$this->run_queue( $webhook );
+		$this->run_queue( $webhook );
+
+		$this->assertSame( [ [ $payload, 'push' ] ], $webhook->handled );
+	}
+
+	/**
+	 * A batch posted as a JSON array reaches handle() like any other delivery.
+	 */
+	public function test_handles_a_batch_posted_as_a_json_array(): void {
+		$webhook = $this->github_webhook();
+
+		$this->assert_status( 202, $webhook->receive( $this->github_request( '[{"id":1},{"id":2}]' ) ) );
+
+		$this->run_queue( $webhook );
+
+		$this->assertSame( [ [ [ [ 'id' => 1 ], [ 'id' => 2 ] ], '' ] ], $webhook->handled );
+	}
+
+	/**
+	 * When handle() throws, the delivery is kept, so running the action again handles it.
+	 */
+	public function test_keeps_a_delivery_whose_handling_failed(): void {
+		$webhook        = $this->github_webhook();
+		$webhook->fails = true;
+		$webhook->receive( $this->github_request( '{"id":1}' ) );
+
+		try {
+			$this->run_queue( $webhook );
+			$this->fail( 'The exception should reach the queue, so it can record the failure.' );
+		} catch ( \DomainException ) {
+			$webhook->fails = false;
+		}
+
+		$this->run_queue( $webhook );
+
+		$this->assertSame( [ [ [ 'id' => 1 ], '' ] ], $webhook->handled );
+	}
+
+	/**
+	 * A repeat arrives in a later request, after the runtime object cache is gone.
+	 */
+	public function test_acknowledges_a_repeat_without_queueing_it(): void {
+		$request = $this->github_request( '{"id":1}' );
+
+		$this->assert_status( 202, $this->github_webhook()->receive( $request ) );
+
+		wp_cache_flush_runtime();
+
+		$this->assert_status( 200, $this->github_webhook()->receive( $request ) );
+		$this->assertCount( 1, $this->queued_ids() );
+	}
+
+	/**
+	 * With a persistent object cache the records live there.
+	 */
+	public function test_acknowledges_a_repeat_recorded_in_the_object_cache(): void {
+		wp_using_ext_object_cache( true );
+
+		$request = $this->github_request( '{"id":1}' );
+
+		$this->assert_status( 202, $this->github_webhook()->receive( $request ) );
+		$this->assert_status( 200, $this->github_webhook()->receive( $request ) );
+		$this->assertCount( 1, $this->queued_ids() );
+	}
+
+	/**
+	 * The same body with a new delivery ID is a repeat, and so is a known delivery ID with a new body.
+	 */
+	public function test_a_known_body_or_delivery_id_is_a_repeat(): void {
+		$webhook = $this->github_webhook();
+
+		$first    = $this->github_request( '{"id":1}', [ 'X-GitHub-Delivery' => 'one' ] );
+		$new_id   = $this->github_request( '{"id":1}', [ 'X-GitHub-Delivery' => 'two' ] );
+		$new_body = $this->github_request( '{"id":1,"attempt":2}', [ 'X-GitHub-Delivery' => 'one' ] );
+		$other    = $this->github_request( '{"id":2}', [ 'X-GitHub-Delivery' => 'three' ] );
+
+		$this->assert_status( 202, $webhook->receive( $first ) );
+		$this->assert_status( 200, $webhook->receive( $new_id ) );
+		$this->assert_status( 200, $webhook->receive( $new_body ) );
+		$this->assert_status( 202, $webhook->receive( $other ) );
+		$this->assertCount( 2, $this->queued_ids() );
+	}
+
+	/**
+	 * When the cache evicts a record before the queue runs, the repeat is queued but handled once.
+	 */
+	public function test_handles_a_delivery_once_when_its_record_is_evicted(): void {
+		wp_using_ext_object_cache( true );
+
+		$webhook = $this->github_webhook();
+		$request = $this->github_request( '{"id":1}' );
+
+		$this->assert_status( 202, $webhook->receive( $request ) );
+		wp_cache_flush();
+		$this->assert_status( 202, $webhook->receive( $request ) );
+
+		$this->run_queue( $webhook );
+
+		$this->assertCount( 1, $webhook->handled );
+	}
+
+	/**
+	 * WP-Cron can lose the event of a delivery that arrives with another one. The next run queues it again.
+	 */
+	public function test_handles_a_delivery_whose_event_was_lost(): void {
+		$webhook = $this->github_webhook();
+
+		$webhook->receive( $this->github_request( '{"id":1}' ) );
+		wp_unschedule_hook( {{class}}Webhook::HOOK );
+		$webhook->receive( $this->github_request( '{"id":2}' ) );
+
+		$this->run_queue( $webhook );
+		$this->run_queue( $webhook );
+
+		$this->assertEqualSets( [ 1, 2 ], array_column( array_column( $webhook->handled, 0 ), 'id' ) );
+	}
+
+	/**
+	 * An object cache that refuses writes must not make a new delivery look like a repeat.
+	 */
+	public function test_queues_a_delivery_when_the_object_cache_is_down(): void {
+		wp_using_ext_object_cache( true );
+		wp_suspend_cache_addition( true );
+
+		$this->assert_status( 202, $this->github_webhook()->receive( $this->github_request( '{"id":1}' ) ) );
+	}
+
+	/**
+	 * A delivery that could not be queued is answered with a 503, and the sender's retry is queued.
+	 */
+	public function test_queues_the_retry_of_a_delivery_that_could_not_be_queued(): void {
+		$webhook = $this->github_webhook();
+		$request = $this->github_request( '{"id":1}', [ 'X-GitHub-Delivery' => 'one' ] );
+
+		// The queue in use is Action Scheduler if the project loads it, WP-Cron if not.
+		add_filter( 'pre_as_enqueue_async_action', '__return_zero' );
+		add_filter( 'pre_schedule_event', '__return_false' );
+
+		$this->assert_error( 503, $webhook->receive( $request ) );
+
+		remove_filter( 'pre_as_enqueue_async_action', '__return_zero' );
+		remove_filter( 'pre_schedule_event', '__return_false' );
+
+		$this->assert_status( 202, $webhook->receive( $request ) );
+	}
+
+	/**
+	 * A webhook set up for GitHub that records what handle() receives.
+	 *
+	 * @return {{class}}Webhook&object{handled: list<array{array<mixed>, string}>, fails: bool}
+	 */
+	private function github_webhook(): {{class}}Webhook {
+		return new class() extends {{class}}Webhook {
+
+			public const SIGNATURE_HEADER   = 'X-Hub-Signature-256';
+			public const SIGNATURE_PREFIX   = 'sha256=';
+			public const SIGNATURE_ENCODING = 'hex';
+			public const SIGNED_PAYLOAD     = '{body}';
+			public const TIMESTAMP_HEADER   = '';
+			public const DELIVERY_ID_HEADER = 'X-GitHub-Delivery';
+			public const EVENT_HEADER       = 'X-GitHub-Event';
+
+			/**
+			 * Payload and event of each delivery handled.
+			 *
+			 * @var list<array{array<mixed>, string}>
+			 */
+			public array $handled = [];
+
+			/**
+			 * Whether handle() throws.
+			 *
+			 * @var bool
+			 */
+			public bool $fails = false;
+
+			/**
+			 * {@inheritDoc}
+			 *
+			 * @throws \DomainException When $fails is true.
+			 */
+			public function handle( array $payload, string $event ): void {
+				if ( $this->fails ) {
+					throw new \DomainException( 'The work failed.' );
+				}
+
+				$this->handled[] = [ $payload, $event ];
+			}
+
+			/**
+			 * {@inheritDoc}
+			 */
+			protected function get_secret(): string {
+				return {{class}}WebhookTest::SECRET;
+			}
+		};
+	}
+
+	/**
+	 * A delivery signed the way GitHub signs it.
+	 *
+	 * @param string                $body    Raw request body.
+	 * @param array<string, string> $headers More request headers.
+	 */
+	private function github_request( string $body, array $headers = [] ): WP_REST_Request {
+		$signature = 'sha256=' . hash_hmac( 'sha256', $body, self::SECRET );
+
+		return $this->request( $body, [ 'X-Hub-Signature-256' => $signature ] + $headers );
+	}
+
+	/**
+	 * A POST request to the webhook's route.
+	 *
+	 * @param string                $body    Raw request body.
+	 * @param array<string, string> $headers Request headers.
+	 */
+	private function request( string $body, array $headers = [] ): WP_REST_Request {
+		$request = new WP_REST_Request( 'POST', self::ROUTE );
+		$request->set_body( $body );
+		$request->set_headers( $headers );
+
+		return $request;
+	}
+
+	/**
+	 * Run every queued delivery, as the queue would.
+	 *
+	 * @param {{class}}Webhook $webhook The webhook under test.
+	 */
+	private function run_queue( {{class}}Webhook $webhook ): void {
+		foreach ( $this->queued_ids() as $id ) {
+			$webhook->process( $id );
+		}
+	}
+
+	/**
+	 * IDs of the deliveries waiting in Action Scheduler or WP-Cron.
+	 *
+	 * @return list<string>
+	 */
+	private function queued_ids(): array {
+		if ( function_exists( 'as_get_scheduled_actions' ) ) {
+			$actions = as_get_scheduled_actions(
+				[
+					'hook'     => {{class}}Webhook::HOOK,
+					'status'   => 'pending',
+					'per_page' => -1,
+				]
+			);
+
+			return array_values( array_map( static fn ( $action ): string => $action->get_args()[0], $actions ) );
+		}
+
+		$ids = [];
+
+		foreach ( _get_cron_array() as $hooks ) {
+			foreach ( $hooks[ {{class}}Webhook::HOOK ] ?? [] as $event ) {
+				$ids[] = $event['args'][0];
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Assert that a delivery was answered with a status.
+	 *
+	 * @param int                         $status   Expected HTTP status.
+	 * @param \WP_REST_Response|\WP_Error $response The answer.
+	 */
+	private function assert_status( int $status, WP_REST_Response|\WP_Error $response ): void {
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
+		$this->assertSame( $status, $response->get_status() );
+	}
+
+	/**
+	 * Assert that a delivery was refused with a status.
+	 *
+	 * @param int                         $status   Expected HTTP status.
+	 * @param \WP_REST_Response|\WP_Error $response The answer.
+	 */
+	private function assert_error( int $status, WP_REST_Response|\WP_Error $response ): void {
+		$this->assertInstanceOf( \WP_Error::class, $response );
+		$this->assertSame( $status, $response->get_error_data()['status'] );
+	}
+}
