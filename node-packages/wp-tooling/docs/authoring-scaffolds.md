@@ -436,3 +436,5 @@ Copy the closest match, rename, adjust. Most scaffolds are 20-50 lines of JSON p
 ## When to involve `wp-primitives`
 
 If your new scaffold extends or uses a class from `rtcamp/wp-primitives` that does not yet exist, add the contract to [docs/wp-primitives-contract.md](wp-primitives-contract.md) and open an issue on `rtCamp/wp-primitives`. Do not ship a scaffold that references an unreleased class. It will break for consumers running `composer install`.
+
+Write framework references as `rtCamp\WPPrimitives\…`. In a project that prefixes `rtcamp/wp-primitives` with [Strauss](https://github.com/BrianHenryIE/strauss), the engine adds the project's `namespace_prefix`.
