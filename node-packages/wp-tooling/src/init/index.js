@@ -48,6 +48,7 @@ const { createJournal, isTrash } = require('./journal');
 const {
 	writeIdentityFile,
 	readIdentityFile,
+	currentVersion,
 	IdentityFileError,
 	IDENTITY_FILE,
 } = require('./persist');
@@ -112,7 +113,8 @@ Scaffold options (first run):
   --features=a,b     Enable exactly these optional features (empty = none).
   --enable=a,b       Enable features (delta over defaults).
   --disable=a,b      Disable features (delta over defaults).
-  --reinit         Reapply identity/features; example removal and cleanup are
+  --reinit         Reapply identity/features and keep the current version
+                   (--version overrides it); example removal and cleanup are
                    first-setup only and do not run again.
 
   Interactive runs show ONE grouped "Select the capabilities to include"
@@ -391,7 +393,7 @@ const setupSteps = (config, root, flags) => {
 				const start = identityFromName(c.name, config, {});
 				start.version =
 					flags.version ??
-					existing?.version ??
+					(existing && currentVersion(root, existing)) ??
 					config.version ??
 					DEFAULT_VERSION;
 

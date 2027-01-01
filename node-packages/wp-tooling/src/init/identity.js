@@ -20,6 +20,7 @@ const {
 const {
 	writeIdentityFile,
 	readIdentityFile,
+	currentVersion,
 	IDENTITY_FILE,
 } = require('./persist');
 
@@ -534,7 +535,7 @@ const applyIdentityEdit = (config, root, oldId, newId, ui) => {
 const editDetailsFlow = async (config, root, identity, ui, flags = {}) => {
 	const startId = {
 		name: identity.name,
-		version: identity.version,
+		version: currentVersion(root, identity),
 		textDomain: identity.textDomain || identity.slug,
 		package: identity.package,
 		namespace: identity.namespace,
