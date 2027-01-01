@@ -223,6 +223,23 @@ describe('resolveConfig — config option', () => {
 		expect(r.config.server).toEqual(DEFAULTS.server);
 	});
 
+	test('treats an undefined value as not set', () => {
+		const { config } = resolveConfig({
+			urls: ['http://example.test/'],
+			config: {
+				webVitals: { runs: undefined, click: 'button' },
+				lighthouse: { enabled: undefined },
+				thresholds: { lighthousePerformance: undefined },
+			},
+		});
+		expect(config.webVitals).toEqual({
+			...DEFAULTS.webVitals,
+			click: 'button',
+		});
+		expect(config.lighthouse).toEqual(DEFAULTS.lighthouse);
+		expect(config.thresholds).toEqual(DEFAULTS.thresholds);
+	});
+
 	test('reads no file, so an unreadable config path does not matter', () => {
 		expect(
 			resolveConfig({

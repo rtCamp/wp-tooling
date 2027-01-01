@@ -162,7 +162,8 @@ function validateConfig(raw, configPath) {
 }
 
 /**
- * Shallow-merge a config section over its defaults.
+ * Shallow-merge a config section over its defaults. An `undefined` value counts
+ * as not set, as it does in `validateConfig`.
  *
  * @param {Object}  defaults Section defaults.
  * @param {unknown} override Raw override value from the parsed config.
@@ -172,7 +173,10 @@ function mergeSection(defaults, override) {
 	if (!override || typeof override !== 'object' || Array.isArray(override)) {
 		return { ...defaults };
 	}
-	return { ...defaults, ...override };
+	const set = Object.entries(override).filter(
+		([, value]) => value !== undefined
+	);
+	return { ...defaults, ...Object.fromEntries(set) };
 }
 
 /**
